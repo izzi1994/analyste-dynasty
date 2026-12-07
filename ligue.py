@@ -2,7 +2,7 @@
 
 import requests
 
-LEAGUE_ID = "1392909076324679680"
+LEAGUE_ID = "1328439004818853888"
 API = "https://api.sleeper.app/v1"
 
 
