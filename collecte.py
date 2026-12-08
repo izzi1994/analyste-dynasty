@@ -4,7 +4,7 @@ Fichiers produits (écrasés à chaque lancement) :
     ligue.csv           1 ligne      : infos, réglages et barème de la ligue
     gerants.csv         1 par gérant : user_id, pseudo, nom d'équipe...
     rosters.csv         1 par équipe : bilan, points, nombre de joueurs...
-    roster_joueurs.csv  1 par joueur : à quelle équipe il appartient et son statut
+    roster_joueurs.csv  1 par joueur : nom, poste, équipe NFL, équipe fantasy et statut
 
 Utilisation :
     python collecte.py
@@ -14,6 +14,9 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+
+# La base des joueurs NFL (avec son cache d'un jour) est déjà gérée dans equipe.py.
+from equipe import charger_joueurs
 
 LEAGUE_ID = "1328439004818853888"
 API = "https://api.sleeper.app/v1"
@@ -57,7 +60,21 @@ def collecter_gerants():
     return df[colonnes_principales + autres]
 
 
-def collecter_rosters(roster_positions):
+def infos_joueur(joueurs, pid):
+    """Nom, poste et équipe NFL d'un joueur à partir de son identifiant Sleeper."""
+    j = joueurs.get(pid) or {}
+    if j.get("position") == "DEF":
+        # Les défenses ont pour identifiant le sigle de l'équipe (ex. "LAC").
+        return {"nom": f"Défense {pid}", "position": "DEF", "equipe_nfl": pid}
+    nom = j.get("full_name") or f"{j.get('first_name', '')} {j.get('last_name', '')}".strip()
+    return {
+        "nom": nom or None,  # vide si le joueur est absent de la base
+        "position": j.get("position"),
+        "equipe_nfl": j.get("team") or ("FA" if j else None),  # FA = agent libre
+    }
+
+
+def collecter_rosters(roster_positions, joueurs):
     """Rosters → 2 DataFrames : une ligne par équipe, et une ligne par joueur possédé."""
     rosters = get_json(f"{API}/league/{LEAGUE_ID}/rosters")
     # Les titulaires sont dans l'ordre des cases d'alignement, sans les cases de banc (BN).
@@ -104,6 +121,7 @@ def collecter_rosters(roster_positions):
             lignes_joueurs.append({
                 "roster_id": r["roster_id"],
                 "player_id": pid,
+                **infos_joueur(joueurs, pid),  # ajoute les colonnes nom, position, equipe_nfl
                 "statut": statut,
                 "poste_alignement": poste_de.get(pid),
             })
@@ -114,7 +132,8 @@ def collecter_rosters(roster_positions):
 def main():
     df_ligue, ligue = collecter_ligue()
     df_gerants = collecter_gerants()
-    df_rosters, df_roster_joueurs = collecter_rosters(ligue["roster_positions"])
+    joueurs = charger_joueurs()
+    df_rosters, df_roster_joueurs = collecter_rosters(ligue["roster_positions"], joueurs)
 
     DOSSIER_RAW.mkdir(parents=True, exist_ok=True)
     fichiers = {
