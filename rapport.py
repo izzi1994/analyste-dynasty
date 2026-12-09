@@ -231,7 +231,8 @@ def section_choix(d, e):
 
 Valeur d'un choix = valeur attendue du joueur choisi à ce rang (repêchages 2024-2026 de la ligue), × 0,85 par année
 d'attente après {c['saison'].min()}. Même échelle que la valeur des joueurs. Le rang dans la ronde (R1.03 = 3ᵉ choix
-de la 1ʳᵉ ronde) est estimé par la valeur des rosters : le roster le plus faible choisit 1ᵉʳ. Repères {c['saison'].min()} :
+de la 1ʳᵉ ronde) est estimé par le classement actuel pour la première saison, puis par la moyenne du
+classement et de la valeur du roster : l'équipe la plus faible choisit 1ʳᵉ. Repères {c['saison'].min()} :
 R1.01 {c.loc[c['numero'] == 1, 'valeur'].iloc[0]:.0f}, R1.06 {c.loc[(c['numero'] == 6) & (c['saison'] == c['saison'].min()), 'valeur'].iloc[0]:.0f},
 R1.12 {c.loc[(c['numero'] == 12) & (c['saison'] == c['saison'].min()), 'valeur'].iloc[0]:.0f}, R2.06 {c.loc[(c['numero'] == 18) & (c['saison'] == c['saison'].min()), 'valeur'].iloc[0]:.0f}.
 
