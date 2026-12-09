@@ -28,7 +28,7 @@ chiffres qu'on peut vérifier ?
 
 ## 2. L'approche
 
-Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-16), chacune expliquée,
+Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-17), chacune expliquée,
 validée, puis versionnée.
 
 ```
@@ -75,6 +75,13 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    d'un joueur, joueur « sous-coté ». Il recalcule aussi les sommes, les écarts en % et les différences de valeur.
 5. **Restitution** (US-15). `dashboard.py` produit une page HTML autonome, sans serveur, avec 4 vues : statut des
    équipes, pyramide d'âge, top 10 des valeurs et cibles d'échange.
+6. **Aide à la décision** (US-17). `analyse_echange.py` évalue une proposition d'échange précise et rend un verdict
+   (accepter, contre-offre ou refuser) avec ses 3 raisons principales chiffrées. La valeur US-11 de chaque côté est
+   ajustée de trois façons :
+   - selon le **statut** d'izzi : un contender donne plus de poids à la saison qui vient, une équipe en
+     reconstruction à l'avenir et aux choix de repêchage ;
+   - selon l'**impact sur l'alignement de départ** d'izzi, recalculé avant et après l'échange ;
+   - par une **prime de consolidation** : un très bon joueur vaut plus que deux moyens.
 
 ## 3. Résultats clés
 
@@ -122,6 +129,12 @@ Au 9/12/2026, *Twin Towers (izzi)* est « contender durable » : 9-4, 4ᵉ de la
 titulaires la plus basse. Son roster a la 2ᵉ valeur de la ligue, avec 5 joueurs dans le top 20. Son point faible est
 le poste de QB, 10ᵉ en valeur. Le rapport hebdomadaire en tire 3 cibles d'échange et 3 joueurs à vendre, tous chiffrés.
 
+Passées dans l'analyseur d'échange, deux de ces cibles sont acceptées : Cam Ward et Jonah Coleman, avec un rapport
+valeur reçue / donnée de 1,25 et 1,24. La première, C.J. Stroud contre CeeDee Lamb, est **refusée** (0,80) : les
+valeurs sont proches (369 contre 388), mais pour un contender, perdre Lamb, son meilleur WR projeté, coûte
+3,3 points par semaine à l'alignement. Le rapport ne comparait que les valeurs : cet écart montre l'intérêt d'un
+outil qui tient compte de la situation de l'équipe.
+
 ## 4. Décisions et leçons
 
 - **Toujours comparer à une base naïve.** Un modèle n'a d'intérêt que s'il bat la règle la plus simple. Le test se
@@ -165,6 +178,8 @@ le poste de QB, 10ᵉ en valeur. Le rapport hebdomadaire en tire 3 cibles d'éch
   - un chiffre sans unité peut être validé par coïncidence ;
   - il dit si un chiffre existe dans les données, pas si la recommandation est bonne.
 - **Rapport** : la rédaction par l'IA se fait encore par copier-coller du prompt dans un assistant.
+- **Analyseur d'échange** : ses réglages (poids par statut, consolidation, seuils du verdict) sont des choix
+  raisonnables, pas des valeurs mesurées. L'alignement ignore les blessures et les semaines de bye.
 
 **Prochaines étapes**
 1. Enrichir la projection avec le volume de jeu et les changements d'équipe, et faire varier l'effet de l'âge selon
@@ -213,6 +228,10 @@ python tests/test_verifier_rapport.py                       # test sur la copie 
 # 5. Restitution
 python dashboard.py           # → dashboard/index.html (double-clic pour l'ouvrir)
 python rapport_top20.py       # → rapports/top20_ligue.html (top 20 avec curseur modèle / marché)
+
+# 6. Analyse d'une proposition d'échange (joueurs ou choix « AAAA Rn Équipe », séparés par des virgules)
+python analyse_echange.py --donne "Tyler Warren,Antonio Williams" --recoit "Cam Ward"
+python analyse_echange.py --donne "Justin Herbert,2028 R1 izzi" --recoit "Bo Nix"
 ```
 
 **Où trouver quoi**
@@ -226,6 +245,7 @@ python rapport_top20.py       # → rapports/top20_ligue.html (top 20 avec curse
 | `rapports/` | contextes, rapports, vérifications et page du top 20 |
 | `verifier_rapport.py`, `tests/` | vérification des rapports et son test |
 | `dashboard.py` | tableau de bord |
+| `analyse_echange.py` | verdict sur une proposition d'échange (réglages en constantes en haut du fichier) |
 | `graphiques/` | graphiques exportés en PNG |
 
 ## Auteur
