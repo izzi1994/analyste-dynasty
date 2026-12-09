@@ -115,6 +115,7 @@ def section_ligue(d, e, semaines):
     debut_playoffs = int(reglages["settings.playoff_week_start"])
     date_limite = int(reglages["settings.trade_deadline"])
     v = d["valeurs"]
+    remplacants = v.dropna(subset=["ppm_remplacant"]).groupby("position")["ppm_remplacant"].first()
     echanges = ("**fermés** : la date limite (semaine %d) est passée ; ils rouvrent après la finale" % date_limite
                 if semaines >= date_limite else "ouverts jusqu'à la semaine %d" % date_limite)
     return f"""## Ligue
@@ -124,6 +125,9 @@ def section_ligue(d, e, semaines):
 - Échanges {echanges}.
 - Valeur dynasty (US-11) : valeur finale = ALPHA × valeur modèle + (1 − ALPHA) × valeur marché, ALPHA = {v["alpha"].iloc[0]:g}.
   Rangs calculés parmi les {len(v)} joueurs des rosters. Valeur marché : consensus dynasty Superflex de FantasyPros.
+- Joueur de remplacement (pts/match projetés 2027) : {", ".join(f"{p} {remplacants[p]:.2f}" for p in POSITIONS)}.
+  Valeur modèle = (pts/match projetés − remplaçant) × 17 × années pondérées ; années pondérées = saisons productives
+  restantes selon la courbe d'âge, chaque année comptant 85 % de la précédente.
 """
 
 
@@ -142,7 +146,8 @@ def section_statuts(e):
 COLONNES_JOUEUR = {"rang": "rang", "nom": "joueur", "position": "pos", "age": "âge", "valeur": "valeur",
                    "valeur_modele": "val. modèle", "valeur_marche": "val. marché",
                    "rang_modele": "rang modèle", "rang_marche": "rang marché",
-                   "ppm_projete_2027": "pts/match 2027", "ppm_base": "pts/match saison", "matchs_base": "matchs"}
+                   "ppm_projete_2027": "pts/match 2027", "ppm_base": "pts/match saison", "matchs_base": "matchs",
+                   "annees_ponderees": "années pondérées"}
 
 
 ENTIERS = ["rang", "rang_modele", "rang_marche", "matchs_base", "écart"]
@@ -154,6 +159,8 @@ def joueurs(df, colonnes=COLONNES_JOUEUR):
     for c in ENTIERS:
         if c in d:
             d[c] = d[c].round().astype("Int64")
+    if "annees_ponderees" in d:                # 2 décimales : 2.47, pas 2.5
+        d["annees_ponderees"] = d["annees_ponderees"].map(lambda x: "—" if pd.isna(x) else f"{x:.2f}")
     return d.rename(columns=colonnes)
 
 
@@ -169,7 +176,7 @@ def section_izzi(d, e):
     v = v.assign(dispo=v["player_id"].map(dispo))
     alignement = (v[v["poste_alignement"].notna()].merge(forme, left_on="player_id", right_index=True, how="left")
                   .assign(case=lambda x: x["poste_alignement"]))
-    colonnes_alignement = {"case": "case", **{k: c for k, c in COLONNES_JOUEUR.items() if k != "rang"},
+    colonnes_alignement = {"case": "case", **COLONNES_JOUEUR,
                            "dispo": f"dispo S{derniere + 1}",
                            f"pts moy. {SEMAINES_RECENTES} dern. sem.": f"pts moy. {SEMAINES_RECENTES} dern. sem."}
     ordre = {c: i for i, c in enumerate(["QB", "RB", "WR", "TE", "FLEX", "WRRB_FLEX", "SUPER_FLEX"])}

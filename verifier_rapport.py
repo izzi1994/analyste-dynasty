@@ -67,6 +67,7 @@ COLONNES = {
     "écart (marché − modèle)": "ecart", "place": "place", "bilan": "bilan", "points": "points",
     "âge titulaires": "age_titulaires", "valeur roster": "valeur_roster", "rang valeur": "rang_valeur",
     "valeur choix": "valeur_choix", "rang choix": "rang_choix", "échanges cette saison": "echanges",
+    "années pondérées": "annees_ponderees",
 }
 # Colonnes de valeur_ligue.csv -> champ (ajoutées seulement si le contexte ne les donne pas).
 COLONNES_CSV = {
@@ -384,6 +385,9 @@ def lire_contexte(chemin, equipe_rapport):
                 m = re.search(motif, ligne)
                 if m:
                     d.globales[nom] = Donnee(*lire_nombre(m.group(1)), CONTEXTE)
+            if ligne.startswith("- Joueur de remplacement"):
+                for pos, ppm in re.findall(r"\b(QB|RB|WR|TE) (\d+(?:\.\d+)?)", ligne):
+                    d.globales[f"remplaçant {pos} (pts/match)"] = Donnee(*lire_nombre(ppm), CONTEXTE)
             m = re.search(r"Échanges \*\*(\w+)\*\*", ligne)
             if m:
                 d.globales["échanges"] = Donnee(m.group(1), None, CONTEXTE)
@@ -404,7 +408,7 @@ def lire_contexte(chemin, equipe_rapport):
             if pd.notna(r["equipe_fantasy"]):
                 j.ajouter("equipe", d.equipe_dans(normaliser(r["equipe_fantasy"])), CSV)
         for pos, ppm in csv.dropna(subset=["ppm_remplacant"]).groupby("position")["ppm_remplacant"].first().items():
-            d.globales[f"remplaçant {pos} (pts/match)"] = Donnee(float(ppm), None, CSV)
+            d.globales.setdefault(f"remplaçant {pos} (pts/match)", Donnee(float(ppm), None, CSV))
 
     # 5. Chiffres calculés : rang d'âge des titulaires, joueurs à valeur 0 et du top 20 de l'équipe du rapport.
     equipes = [e for e in d.equipes() if e.get("age_titulaires") is not None]
