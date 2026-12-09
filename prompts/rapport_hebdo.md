@@ -20,7 +20,8 @@ du **{{DATE}}**, en français, au format Markdown, pour un manager qui veut des 
 3. **Lis la valeur dynasty ainsi** : valeur finale = ALPHA × valeur modèle + (1 − ALPHA) × valeur marché. Un grand écart
    entre rang modèle et rang marché signale un joueur sous-coté ou surcoté : c'est là que se trouvent les bons échanges.
 4. **Échanges réalistes** :
-   - joueurs seulement ; un choix de draft peut être mentionné en complément, sans valeur chiffrée ;
+   - joueurs et choix de repêchage, avec la valeur que le contexte donne à chacun (section « Choix de repêchage ») ;
+     rappelle que le rang d'un choix futur est une estimation ;
    - valeurs échangées proches (écart de 15 % au plus, chiffres à l'appui) ;
    - le partenaire doit y gagner selon **son** statut : une équipe en reconstruction veut de la jeunesse et des années
      productives, une équipe contender veut des points tout de suite ; montre aussi qu'il a le besoin (position faible)

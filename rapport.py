@@ -3,6 +3,7 @@
 Sources (déjà produites par les US précédentes) :
     data/clean/*.parquet               ligue, équipes, rosters, alignements, points par semaine, transactions (US-05/06)
     data/processed/valeur_ligue.csv    valeur dynasty de tous les joueurs des rosters (US-11, valeur_dynasty.ipynb)
+    data/processed/valeur_choix.csv    valeur des choix de repêchage futurs (US-13, valeur_choix.ipynb)
     data/players_nfl.json              base Sleeper (dates de naissance)
 
 Le statut des équipes reprend la règle d'US-08 (statut_equipes.ipynb) : contender si les points de la saison
@@ -26,6 +27,7 @@ import pandas as pd
 RACINE = Path(__file__).parent
 CLEAN = RACINE / "data" / "clean"
 VALEURS = RACINE / "data" / "processed" / "valeur_ligue.csv"
+CHOIX = RACINE / "data" / "processed" / "valeur_choix.csv"
 BASE_JOUEURS = RACINE / "data" / "players_nfl.json"
 GABARIT = RACINE / "prompts" / "rapport_hebdo.md"
 DOSSIER_RAPPORTS = RACINE / "rapports"
@@ -61,6 +63,7 @@ def charger():
     d["valeurs"] = valeurs.merge(d["roster_joueurs"][["player_id", "roster_id", "poste_alignement"]],
                                  on="player_id", how="left")
     d["base"] = json.loads(BASE_JOUEURS.read_text())
+    d["choix"] = pd.read_csv(CHOIX)
     return d
 
 
@@ -99,7 +102,8 @@ def statut_equipes(d):
     par_position = v.pivot_table(index="roster_id", columns="position", values="valeur", aggfunc="sum").fillna(0)
     e = e.merge(par_position[POSITIONS], left_on="roster_id", right_index=True, how="left")
     e["valeur_totale"] = e[POSITIONS].sum(axis=1)
-    for pos in POSITIONS + ["valeur_totale"]:
+    e["valeur_choix"] = e["roster_id"].map(d["choix"].groupby("proprietaire")["valeur"].sum()).fillna(0)
+    for pos in POSITIONS + ["valeur_totale", "valeur_choix"]:
         e[f"rang_{pos}"] = e[pos].rank(ascending=False, method="min").astype(int)
     return e
 
@@ -126,8 +130,9 @@ def section_ligue(d, e, semaines):
 def section_statuts(e):
     t = e.assign(**{"équipe": e["equipe"]})[
         ["place", "équipe", "bilan", "points", "age_titulaires", "statut", "valeur_totale", "rang_valeur_totale",
-         "rang_QB", "rang_RB", "rang_WR", "rang_TE"]].rename(columns={
+         "valeur_choix", "rang_valeur_choix", "rang_QB", "rang_RB", "rang_WR", "rang_TE"]].rename(columns={
             "age_titulaires": "âge titulaires", "valeur_totale": "valeur roster", "rang_valeur_totale": "rang valeur",
+            "valeur_choix": "valeur choix", "rang_valeur_choix": "rang choix",
             "rang_QB": "rang QB", "rang_RB": "rang RB", "rang_WR": "rang WR", "rang_TE": "rang TE"})
     return ("## Statut des équipes (règle US-08) et valeur dynasty des rosters\n\n"
             "Place : classement par victoires puis points. Rang QB/RB/WR/TE : rang de la valeur dynasty totale du "
@@ -209,6 +214,31 @@ def section_autres_equipes(d, e):
     return "\n".join(blocs)
 
 
+def section_choix(d, e):
+    """Les choix de repêchage de chaque équipe (2 premières rondes en détail, les autres en total)."""
+    c = d["choix"]
+    lignes = []
+    for _, eq in e.sort_values("valeur_choix", ascending=False).iterrows():
+        siens = c[c["proprietaire"] == eq["roster_id"]].sort_values(["saison", "ronde", "rang_dans_ronde"])
+        hauts = siens[siens["ronde"] <= 2]
+        detail = ", ".join(f"{x['libelle']}{'' if x['origine'] == eq['roster_id'] else ' (de ' + x['equipe_origine'].split(' (')[0] + ')'} "
+                           f"{x['valeur']:.0f}" for _, x in hauts.iterrows()) or "aucun"
+        bas = siens[siens["ronde"] > 2]
+        lignes.append(f"- **{eq['equipe']}** — {len(siens)} choix, valeur {eq['valeur_choix']:.0f} "
+                      f"(rang {eq['rang_valeur_choix']}) ; rondes 1-2 : {detail} ; rondes 3-5 : {len(bas)} choix, "
+                      f"valeur {bas['valeur'].sum():.0f}.")
+    return f"""## Choix de repêchage (US-13)
+
+Valeur d'un choix = valeur attendue du joueur choisi à ce rang (repêchages 2024-2026 de la ligue), × 0,85 par année
+d'attente après {c['saison'].min()}. Même échelle que la valeur des joueurs. Le rang dans la ronde (R1.03 = 3ᵉ choix
+de la 1ʳᵉ ronde) est estimé par la valeur des rosters : le roster le plus faible choisit 1ᵉʳ. Repères {c['saison'].min()} :
+R1.01 {c.loc[c['numero'] == 1, 'valeur'].iloc[0]:.0f}, R1.06 {c.loc[(c['numero'] == 6) & (c['saison'] == c['saison'].min()), 'valeur'].iloc[0]:.0f},
+R1.12 {c.loc[(c['numero'] == 12) & (c['saison'] == c['saison'].min()), 'valeur'].iloc[0]:.0f}, R2.06 {c.loc[(c['numero'] == 18) & (c['saison'] == c['saison'].min()), 'valeur'].iloc[0]:.0f}.
+
+{chr(10).join(lignes)}
+"""
+
+
 def section_ecarts(d, e):
     v = d["valeurs"].merge(e[["roster_id", "equipe", "display_name"]], on="roster_id")
     v = v[v["rang_modele"].notna() & v["rang_marche"].notna() & (v["rang"] <= 100)].copy()
@@ -283,7 +313,7 @@ def construire_contexte(jour):
               f"Données collectées le {maj:%d/%m/%Y} (après la semaine {semaines}) ; valeurs dynasty du "
               f"{date.fromtimestamp(VALEURS.stat().st_mtime):%d/%m/%Y}. Généré par rapport.py (US-12).\n")
     sections = [entete, section_ligue(d, e, semaines), section_statuts(e), section_izzi(d, e),
-                section_autres_equipes(d, e), section_ecarts(d, e), section_transactions(d, e, semaines)]
+                section_autres_equipes(d, e), section_choix(d, e), section_ecarts(d, e), section_transactions(d, e, semaines)]
     return "\n\n".join(s.strip() for s in sections) + "\n"
 
 
