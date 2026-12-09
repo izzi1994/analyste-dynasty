@@ -1,0 +1,229 @@
+# Analyste dynasty : des données à la décision dans une ligue de football fantasy
+
+Ce projet transforme les données brutes d'une ligue de football fantasy en **recommandations chiffrées et
+vérifiées** : qui garder, qui vendre, quel échange proposer. Il réunit une chaîne de données, un modèle
+statistique simple, un rapport hebdomadaire rédigé par une IA générative et un contrôle automatique de ce rapport.
+
+Le domaine est un loisir, mais le problème est celui de beaucoup d'organisations : **décider sous incertitude, avec
+des données dispersées, et pouvoir faire confiance à un texte produit par une IA.**
+
+---
+
+## 1. Le problème
+
+Dans une ligue **dynasty**, chaque manager garde ses joueurs d'une saison à l'autre, comme un portefeuille d'actifs.
+Une bonne décision doit donc tenir compte à la fois :
+
+- de la **production attendue** d'un joueur la saison prochaine ;
+- de sa **rareté** : ce qu'il apporte de plus qu'un joueur disponible gratuitement à son poste ;
+- de sa **durée de vie utile** : un joueur de 30 ans ne vaut pas un joueur de 23 ans au même niveau ;
+- de la **situation de chaque équipe** : une équipe qui vise le titre cette année ne veut pas les mêmes joueurs qu'une
+  équipe en reconstruction.
+
+Sans outil, ces décisions reposent sur l'intuition et sur les classements d'experts, qui ne connaissent ni les règles
+précises de la ligue (12 équipes, Superflex, barème PPR, cases flexibles) ni la composition des autres équipes.
+
+**Question de départ :** comment aider l'équipe *Twin Towers (izzi)* à prendre de meilleures décisions, avec des
+chiffres qu'on peut vérifier ?
+
+## 2. L'approche
+
+Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-16), chacune expliquée,
+validée, puis versionnée.
+
+```
+Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
+          │                                         │
+          ▼                                         ▼
+ 1. Collecte et nettoyage ──────────────► 2. Analyse et modèle
+    données brutes → Parquet typé            âge, statut des équipes, projection,
+    (US-03 à US-06)                          valeur dynasty, choix de repêchage (US-07 à US-13)
+                                                    │
+                                                    ▼
+                               3. Rapport hebdomadaire rédigé par une IA
+                                  contexte compact + gabarit de prompt (US-12)
+                                                    │
+                                                    ▼
+                               4. Vérification automatique du rapport (US-14)
+                                  chaque chiffre, nom et affirmation contrôlé
+                                                    │
+                                                    ▼
+                               5. Tableau de bord HTML lisible sur téléphone (US-15)
+```
+
+1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
+   effectifs, les points de chaque semaine et les transactions. `nettoyage.py` produit ensuite des fichiers Parquet
+   typés, sans jamais modifier les données brutes. `historique.py` recalcule 4 saisons NFL (2022-2025) **au barème
+   exact de la ligue** : 2 383 saisons-joueurs. Ce recalcul est identique à Sleeper à 0,1 point près sur 100 % des
+   2 905 matchs comparés.
+2. **Analyse et modèle.**
+   - *Âge* (US-07) : pyramides d'âge par position pour chaque équipe.
+   - *Statut* (US-08) : chaque équipe est classée selon ses points et l'âge de ses titulaires (« contender durable »,
+     « reconstruction à lancer », etc.).
+   - *Projection* (US-10) : régression linéaire des points par match de la saison suivante, comparée à une base naïve
+     (« il fera comme l'an dernier »).
+   - *Valeur dynasty* (US-11) : valeur = rareté × 17 matchs × années productives pondérées, mélangée au consensus
+     d'experts par un curseur réglable (`ALPHA`).
+   - *Choix de repêchage* (US-13) : valeur d'un choix futur, calée sur les trois repêchages passés de la ligue.
+3. **Rapport généré par IA** (US-12). `rapport.py` rassemble l'essentiel dans un **contexte compact** d'environ
+   6 000 mots : statuts, valeurs, alignement, transactions. Un **gabarit de prompt** (`prompts/rapport_hebdo.md`) fixe
+   les règles : n'utiliser que le contexte, citer un chiffre pour chaque recommandation, proposer des échanges
+   équilibrés à 15 % près, montrer pourquoi le partenaire accepterait. Le rapport du 9/12/2026 a été rédigé par un
+   assistant IA (Claude) à partir de ce gabarit.
+4. **Vérification** (US-14). `verifier_rapport.py` relit le rapport et confronte au contexte **chaque chiffre**,
+   **chaque nom** de joueur ou d'équipe et **chaque affirmation sans chiffre** : statut d'une équipe, blessure, équipe
+   d'un joueur, joueur « sous-coté ». Il recalcule aussi les sommes, les écarts en % et les différences de valeur.
+5. **Restitution** (US-15). `dashboard.py` produit une page HTML autonome, sans serveur, avec 4 vues : statut des
+   équipes, pyramide d'âge, top 10 des valeurs et cibles d'échange.
+
+## 3. Résultats clés
+
+### La projection bat la base naïve
+
+Mesurée sur la saison 2025, que le modèle n'a jamais vue pendant l'entraînement (découpage dans l'ordre du temps) :
+
+| Version du modèle | Erreur moyenne (MAE, pts/match) | Comparaison |
+|---|---|---|
+| Base naïve : « comme l'an dernier » | 2,68 | point de départ |
+| Régression : âge, position, points de l'an dernier | **2,45** | −9 % |
+| + correction des petits échantillons et des matchs joués | 2,46 sur un test élargi aux joueurs de moins de 4 matchs (2,52 sans la correction) | joueurs à moins de 4 matchs : **3,3 → 2,6** (−20 %) |
+| + tendance sur deux saisons | **2,40** | petits échantillons : 2,64 → 2,44 |
+
+- **Pourquoi le modèle gagne** : il corrige deux biais de la base naïve. Une saison exceptionnelle ne se répète qu'en
+  partie (coefficient de 0,77 et non de 1), et les joueurs âgés déclinent (pour les 28-30 ans, l'erreur passe
+  d'environ 3,1 à 2,4).
+- **Le gain reste modeste** (environ 9 %) : blessures, changements d'équipe ou de rôle échappent à trois variables.
+  Les QB sont les plus difficiles à prévoir (environ 4 pts/match d'erreur).
+
+### Les corrections apportées au score de valeur
+
+La première version du top 20 « ne faisait pas de sens » face au marché. Chaque écart a été diagnostiqué puis corrigé :
+
+| Constat | Cause trouvée | Correction | Effet |
+|---|---|---|---|
+| Omar Cooper Jr. surévalué (15,65 pts/match sur 4 matchs) | la moyenne d'un petit échantillon était prise pour argent comptant | moyenne ramenée vers celle de la position selon les matchs joués | erreur sur les petits échantillons −20 % |
+| C.J. Stroud 3ᵉ (31ᵉ pour le marché) | une seule belle saison (20,1 après 14,9) | variable de tendance sur deux saisons | Stroud 3ᵉ → 21ᵉ |
+| Josh Allen 28ᵉ, CeeDee Lamb 43ᵉ | âge limite tranché (pleine valeur, puis plus rien) | courbe de déclin progressive par position, calée sur le marché | Allen → 2ᵉ, Lamb → 17ᵉ ; accord avec le marché **0,61 → 0,73** |
+| Harold Fannin Jr. (TE) 20ᵉ (66ᵉ pour le marché) | rareté des TE gonflée (remplaçant TE trop bas : 7,4) | remplaçant calculé avec les vraies cases de la ligue et l'usage réel des cases flexibles | remplaçant TE 7,84 ; Fannin → 50ᵉ |
+| Notre modèle et le marché se contredisent | chacun voit ce que l'autre ignore | mélange réglable `ALPHA` (0,5 par défaut) | accord avec le marché sur son top 60 : 0,83 |
+
+### Ce que la vérification a trouvé
+
+| Test | Résultat |
+|---|---|
+| Rapport du 9/12/2026 rédigé par l'IA | 216 chiffres justes, 57 noms sur 57 existants, 50 affirmations sans chiffre confirmées |
+| Chiffres **absents des données fournies à l'IA** | **5**, par exemple « 11,3 points en semaine 13 » : un détail qui n'était pas dans le contexte |
+| Chiffres justes, mais pris hors du contexte | 10 (rang dans la ligue, années pondérées) : ajoutés depuis au contexte |
+| Copie du rapport avec **10 erreurs insérées** (chiffres, statut, mauvaise équipe, joueur inventé, somme fausse) | **10 sur 10 détectées** |
+
+### Pour l'équipe
+
+Au 9/12/2026, *Twin Towers (izzi)* est « contender durable » : 9-4, 4ᵉ de la ligue, et la 2ᵉ moyenne d'âge des
+titulaires la plus basse. Son roster a la 2ᵉ valeur de la ligue, avec 5 joueurs dans le top 20. Son point faible est
+le poste de QB, 10ᵉ en valeur. Le rapport hebdomadaire en tire 3 cibles d'échange et 3 joueurs à vendre, tous chiffrés.
+
+## 4. Décisions et leçons
+
+- **Toujours comparer à une base naïve.** Un modèle n'a d'intérêt que s'il bat la règle la plus simple. Le test se
+  fait **dans l'ordre du temps** (on apprend sur 2023-2024, on teste sur 2025) : un tirage au hasard aurait laissé le
+  modèle « voir le futur » et paraître meilleur qu'il n'est.
+- **Le biais de petit échantillon.** 4 bons matchs ne font pas un joueur à 15 points. Plutôt que d'exclure ces joueurs,
+  on ramène leur moyenne vers celle de leur position. La force de cette correction (k ≈ 1 à 2 matchs « fictifs ») est
+  **mesurée dans les données** (bruit d'un match à l'autre / écart réel entre joueurs), et non choisie au jugé.
+- **La rareté des TE, ou l'importance des règles métier.** La valeur d'un joueur dépend de ce qu'on peut obtenir à sa
+  place. Un niveau de remplacement approximatif gonflait tous les TE. Le calcul exact, à partir des cases de la ligue
+  et de la façon dont les managers remplissent vraiment les cases flexibles (42 % de TE en FLEX, 80 % de QB en
+  SUPER_FLEX), a réglé le problème. Un paramètre `BETA` permet de tester l'alternative : sans rareté, le top 50 compte
+  38 QB.
+- **Le marché comme garde-fou, pas comme vérité.** Le consensus d'experts sert à caler la courbe d'âge et peut être
+  mélangé au modèle par le curseur `ALPHA`. Les **désaccords** entre les deux, comme Matthew Golden (6ᵉ pour nous,
+  44ᵉ pour le marché), deviennent des pistes d'échange plutôt que des erreurs à cacher.
+- **Vérifier une IA générative, pas seulement lui faire confiance.**
+  - Le gabarit impose des règles (n'utiliser que le contexte, citer les chiffres), mais l'IA a quand même utilisé
+    5 chiffres qu'on ne lui avait pas fournis.
+  - Un contrôle automatique, chiffre par chiffre, rend ces écarts visibles en quelques secondes.
+  - Le contrôle a lui-même été testé : on lui a soumis des erreurs connues, et il les a toutes trouvées.
+  - La vérification a aussi servi à **améliorer le contexte**, et pas seulement à corriger le rapport.
+- **Des étapes courtes et validées.** Chaque user story est expliquée avant d'être codée, validée par le responsable,
+  puis versionnée. Chaque correction du modèle est montrée en « avant / après » avant d'être appliquée.
+
+## 5. Limites et prochaines étapes
+
+**Limites connues**
+- **Projection** :
+  - le test ne porte que sur une saison (2025) ;
+  - le modèle ne connaît ni le volume de jeu (cibles, courses), ni les blessures, ni les changements d'équipe ;
+  - la progression des jeunes joueurs n'est pas modélisée.
+- **Courbe d'âge** : elle est calée sur le marché, dont elle reprend les éventuelles erreurs. Pour les QB, elle bute
+  sur la borne de 38 ans.
+- **Recrues sans match NFL** : seule leur valeur marché est disponible. Le consensus couvre 329 des 351 joueurs des
+  rosters.
+- **Choix de repêchage** : le rang d'un choix futur est estimé (classement actuel, puis moyenne du classement et de la
+  valeur du roster), et l'historique ne compte que 3 repêchages.
+- **Vérificateur** :
+  - il ne lit pas les nombres écrits en lettres et ne repère pas un nom inconnu d'un seul mot ;
+  - un chiffre sans unité peut être validé par coïncidence ;
+  - il dit si un chiffre existe dans les données, pas si la recommandation est bonne.
+- **Rapport** : la rédaction par l'IA se fait encore par copier-coller du prompt dans un assistant.
+
+**Prochaines étapes**
+1. Enrichir la projection avec le volume de jeu et les changements d'équipe, et faire varier l'effet de l'âge selon
+   la position (pistes notées dans `modele_projection.ipynb`).
+2. Automatiser la chaîne chaque semaine : collecte → valeurs → contexte → rapport par API → vérification → tableau
+   de bord. Un rapport qui échoue à la vérification ne serait pas publié.
+3. Ajouter au contexte les joueurs libres, les points de chaque semaine et l'âge de début du déclin par position : ce
+   sont les informations qui manquaient à l'IA.
+4. Mesurer après coup si les échanges recommandés ont réellement amélioré l'équipe.
+
+## 6. Comment l'exécuter
+
+**Prérequis** : Python 3.12, une connexion Internet (API Sleeper et nflverse) et Google Chrome pour l'export
+des images. L'identifiant de la ligue est dans `collecte.py` (`LEAGUE_ID`).
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+**Chaîne complète**, dans l'ordre (le dossier `data/` n'est pas versionné, il est recréé par ces commandes) :
+
+```bash
+# 1. Données
+python collecte.py            # ligue, gérants, rosters → data/raw/
+python collecte_saison.py     # points par semaine, transactions → data/raw/
+python nettoyage.py           # → data/clean/*.parquet
+python historique.py          # 4 saisons NFL au barème de la ligue → data/processed/historique.csv
+
+# 2. Analyses (notebooks exécutés en ligne de commande, graphiques dans graphiques/)
+jupyter nbconvert --to notebook --execute --inplace pyramide_age.ipynb       # US-07
+jupyter nbconvert --to notebook --execute --inplace statut_equipes.ipynb     # US-08
+jupyter nbconvert --to notebook --execute --inplace modele_projection.ipynb  # US-10
+jupyter nbconvert --to notebook --execute --inplace valeur_dynasty.ipynb     # US-11 → valeur_ligue.csv
+jupyter nbconvert --to notebook --execute --inplace valeur_choix.ipynb       # US-13 → valeur_choix.csv
+
+# 3. Rapport hebdomadaire
+python rapport.py --prompt    # contexte → rapports/contexte_AAAA-MM-JJ.md, puis affiche le prompt rempli
+#   → coller le prompt dans un assistant IA, enregistrer sa réponse dans rapports/rapport_AAAA-MM-JJ.md
+
+# 4. Vérification du rapport
+python verifier_rapport.py rapports/rapport_AAAA-MM-JJ.md   # → rapports/verification_rapport_AAAA-MM-JJ.md
+python tests/test_verifier_rapport.py                       # test sur la copie piégée (10 erreurs)
+
+# 5. Restitution
+python dashboard.py           # → dashboard/index.html (double-clic pour l'ouvrir)
+python rapport_top20.py       # → rapports/top20_ligue.html (top 20 avec curseur modèle / marché)
+```
+
+**Où trouver quoi**
+
+| Fichier | Rôle |
+|---|---|
+| `collecte.py`, `collecte_saison.py`, `nettoyage.py`, `historique.py` | chaîne de données |
+| `projection.py`, `marche.py` | modèle de projection, consensus du marché |
+| `pyramide_age.ipynb`, `statut_equipes.ipynb`, `modele_projection.ipynb`, `valeur_dynasty.ipynb`, `valeur_choix.ipynb` | analyses expliquées pas à pas, avec graphiques et commentaires datés |
+| `prompts/rapport_hebdo.md`, `rapport.py` | gabarit de prompt et construction du contexte |
+| `rapports/` | contextes, rapports, vérifications et page du top 20 |
+| `verifier_rapport.py`, `tests/` | vérification des rapports et son test |
+| `dashboard.py` | tableau de bord |
+| `graphiques/` | graphiques exportés en PNG |
