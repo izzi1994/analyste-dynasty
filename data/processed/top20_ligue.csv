@@ -1,0 +1,21 @@
+rang,player_id,nom,position,equipe_nfl,equipe_fantasy,statut,age,matchs_base,ppm_base,saison_base,ppm_saison_prec,ppm_ajuste,tendance,ppm_projete_2027,ppm_remplacant,rarete,annees_restantes,annees_ponderees,valeur_modele,rang_modele,ecr_marche,rang_marche,valeur_marche,valeur,alpha
+1,9488,Jaxon Smith-Njigba,WR,SEA,“O” (nsaey),titulaire,24.5,12,24.6,2026,21.17,22.8,2.68,19.78,8.1,11.68,11,4.13,820.15,1,5.45,3,646.27,733.21,0.5
+2,4984,Josh Allen,QB,BUF,wheninRome (marcann),titulaire,30.3,12,21.7,2026,22.79,20.63,-1.22,19.27,12.51,6.76,12,5.42,623.42,4,1.45,1,820.15,721.79,0.5
+3,11564,Drake Maye,QB,NE,Lamarvelous Rookie (annefred15),banc,24.0,10,18.22,2026,20.7,17.5,-2.51,18.05,12.51,5.55,12,5.72,539.16,7,4.73,2,694.49,616.82,0.5
+4,6770,Joe Burrow,QB,CIN,010101010 (010101010),banc,29.7,12,23.46,2026,16.81,22.16,5.95,17.95,12.51,5.44,12,5.5,508.52,8,5.64,4,623.42,565.97,0.5
+5,9493,Puka Nacua,WR,LA,OMGTheyKilledKenny (Douminic),ir,25.3,7,24.8,2026,23.44,21.9,-0.25,18.91,8.1,10.81,10,3.78,694.49,2,14.64,14,421.65,558.07,0.5
+6,9221,Jahmyr Gibbs,RB,DET,Hospital Squad (KingHelice37),titulaire,24.5,12,29.41,2026,21.58,27.49,6.8,22.55,8.07,14.48,7,2.34,576.48,5,7.82,7,539.16,557.82,0.5
+7,8183,Brock Purdy,QB,SF,CerebralCharles (CerebralCharles),titulaire,26.7,11,23.13,2026,19.71,21.77,3.1,19.17,12.51,6.67,12,5.7,646.27,3,13.27,11,456.58,551.42,0.5
+8,11560,Caleb Williams,QB,CHI,OMGTheyKilledKenny (Douminic),titulaire,24.8,9,19.02,2026,18.75,18.1,-0.15,17.27,12.51,4.76,12,5.72,462.56,10,6.73,5,576.48,519.52,0.5
+9,7564,Ja'Marr Chase,WR,CIN,Hospital Squad (KingHelice37),titulaire,26.5,12,19.47,2026,19.6,18.2,-0.41,16.57,8.1,8.47,9,3.16,454.71,12,7.36,6,575.11,514.91,0.5
+10,7523,Trevor Lawrence,QB,JAX,“O” (nsaey),titulaire,26.9,12,17.81,2026,19.89,17.25,-2.03,17.43,12.51,4.92,12,5.7,476.64,9,14.18,13,442.89,459.77,0.5
+11,9509,Bijan Robinson,RB,ATL,CerebralCharles (CerebralCharles),titulaire,24.6,12,19.93,2026,21.81,18.85,-2.05,18.52,8.07,10.45,7,2.29,405.89,15,8.91,8,508.52,457.21,0.5
+12,7547,Amon-Ra St. Brown,WR,DET,Faufileux (SneakHurts),titulaire,26.9,12,19.32,2026,19.06,18.07,-0.1,16.25,8.1,8.15,9,2.93,405.73,16,13.36,12,454.71,430.22,0.5
+13,12501,Matthew Golden,WR,GB,Twin Towers (izzi),titulaire,23.1,12,17.2,2026,5.0,16.17,0.0,15.37,8.1,7.27,12,4.65,575.11,6,43.27,44,251.18,413.14,0.5
+14,4046,Patrick Mahomes,QB,KC,OMGTheyKilledKenny (Douminic),titulaire,31.0,12,18.56,2026,20.41,17.9,-1.72,16.96,12.51,4.45,12,5.32,402.68,17,16.82,16,405.73,404.2,0.5
+15,6786,CeeDee Lamb,WR,DAL,Twin Towers (izzi),titulaire,27.4,13,22.58,2026,15.45,21.1,6.44,16.21,8.1,8.12,8,2.66,366.52,23,16.36,15,405.89,386.2,0.5
+16,11632,Malik Nabers,WR,NYG,Twin Towers (izzi),titulaire,23.1,12,14.34,2026,14.28,13.61,1.13,12.77,8.1,4.67,12,4.65,369.51,22,17.91,17,402.68,386.1,0.5
+17,12527,Ashton Jeanty,RB,LV,Twin Towers (izzi),banc,22.7,12,15.95,2026,14.42,15.22,0.0,14.97,8.07,6.9,9,3.39,397.31,18,23.55,22,369.51,383.41,0.5
+18,9758,C.J. Stroud,QB,HOU,Hospital Squad (KingHelice37),titulaire,24.9,12,20.11,2026,14.9,19.25,4.5,17.06,12.51,4.56,12,5.72,442.89,13,33.36,31,322.13,382.51,0.5
+19,8112,Drake London,WR,ATL,wheninRome (marcann),titulaire,25.1,12,14.84,2026,16.82,14.06,-1.77,13.84,8.1,5.74,10,3.88,378.33,21,22.73,21,378.33,378.33,0.5
+20,12526,Tetairoa McMillan,WR,CAR,Lamarvelous Rookie (annefred15),titulaire,23.4,12,15.52,2026,12.55,14.66,0.0,14.01,8.1,5.91,12,4.55,456.58,11,35.0,33,295.34,375.96,0.5

@@ -59,6 +59,11 @@ tr.moi .barre div { background: var(--moi); }
 """
 
 
+def nombre(x, fmt):
+    """Nombre formaté, ou tiret s'il manque (rookie sans projection, joueur absent du marché)."""
+    return "—" if pd.isna(x) else fmt.format(x)
+
+
 def ligne(j, maxi):
     """Une ligne du tableau pour un joueur."""
     moi = j["equipe_fantasy"].endswith(f"({MOI})")
@@ -70,9 +75,9 @@ def ligne(j, maxi):
       <td class="nom">{escape(j['nom'])}<small>{escape(str(j['equipe_nfl']))} · {j['age']:.1f} ans</small></td>
       <td><span class="pos" style="background:{COULEUR_POSITION.get(j['position'], '#666')}">{pos}</span></td>
       <td>{escape(j['equipe_fantasy'])}<small style="display:block;color:var(--texte-2)">{STATUTS.get(j['statut'], j['statut'])}</small></td>
-      <td class="num cache-mobile">{j['ppm_projete_2027']:.1f}</td>
-      <td class="num cache-mobile">+{j['rarete']:.1f}</td>
-      <td class="num cache-mobile">{int(j['annees_restantes'])}</td>
+      <td class="num cache-mobile">{nombre(j['ppm_projete_2027'], '{:.1f}')}</td>
+      <td class="num cache-mobile">{nombre(j['rang_modele'], '{:.0f}')}</td>
+      <td class="num cache-mobile">{nombre(j['rang_marche'], '{:.0f}')}</td>
       <td class="valeur"><div class="barre"><div style="width:{largeur:.0f}%"></div><span>{j['valeur']:.0f}</span></div></td>
     </tr>"""
 
@@ -82,6 +87,7 @@ def main():
     maxi = top["valeur"].max()
     nb_izzi = top["equipe_fantasy"].str.endswith(f"({MOI})").sum()
     par_position = " · ".join(f"{n} {p}" for p, n in top["position"].value_counts().items())
+    alpha = top["alpha"].iloc[0]
     mise_a_jour = date.fromtimestamp(SOURCE.stat().st_mtime).strftime("%d/%m/%Y")
 
     page = f"""<!DOCTYPE html>
@@ -95,7 +101,7 @@ def main():
 <body>
 <main>
   <h1>Top 20 de la valeur dynasty de la ligue</h1>
-  <p class="sous-titre">Points au-dessus d'un joueur de remplacement, cumulés sur les années productives ·
+  <p class="sous-titre">{alpha:.0%} notre modèle + {1 - alpha:.0%} consensus du marché (FantasyPros) ·
      données du {mise_a_jour} · joueurs d'{MOI} surlignés</p>
   <div class="resume">
     <div class="tuile"><b>{escape(top.iloc[0]['nom'])}</b><span>n° 1 · valeur {top.iloc[0]['valeur']:.0f}</span></div>
@@ -106,16 +112,18 @@ def main():
   <table>
     <thead><tr>
       <th class="num">#</th><th>Joueur</th><th>Pos.</th><th>Équipe fantasy</th>
-      <th class="num cache-mobile">Pts/match 2027</th><th class="num cache-mobile">Rareté</th>
-      <th class="num cache-mobile">Années</th><th>Valeur dynasty</th>
+      <th class="num cache-mobile">Pts/match 2027</th><th class="num cache-mobile">Rang modèle</th>
+      <th class="num cache-mobile">Rang marché</th><th>Valeur dynasty</th>
     </tr></thead>
     <tbody>{''.join(ligne(j, maxi) for _, j in top.iterrows())}
     </tbody>
   </table>
-  <p class="note"><b>Comment lire :</b> valeur = rareté × 17 matchs × années productives pondérées (chaque année
-  compte 85 % de la précédente). <b>Rareté</b> = points par match projetés en 2027 au-dessus du joueur de
-  remplacement de la position dans la ligue. <b>Années</b> = saisons restantes avant l'âge limite
-  (RB 28, WR 30, TE 31, QB 35). Calcul détaillé dans <code>valeur_dynasty.ipynb</code>.</p>
+  <p class="note"><b>Comment lire :</b> valeur = ALPHA × valeur modèle + (1 − ALPHA) × valeur marché, avec ALPHA =
+  {alpha:g}. <b>Valeur modèle</b> = rareté (points par match projetés en 2027 au-dessus du remplaçant de la position)
+  × 17 matchs × années productives pondérées (déclin progressif avec l'âge, chaque année compte 85 % de la
+  précédente). <b>Valeur marché</b> = la valeur modèle qui correspond au rang du joueur dans le consensus dynasty
+  Superflex de FantasyPros. Les rangs sont calculés parmi les joueurs des rosters de la ligue. Calcul détaillé dans
+  <code>valeur_dynasty.ipynb</code>.</p>
 </main>
 </body>
 </html>

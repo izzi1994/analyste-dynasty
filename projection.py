@@ -9,6 +9,8 @@ Amélioration par rapport à la première version d'US-10 :
        k (« matchs fictifs à la moyenne ») est estimé à partir des données match par match :
            k = variance d'un match à l'autre / variance du vrai niveau entre joueurs
     2. Les matchs joués (ramenés à une saison de 17 matchs) deviennent une variable du modèle.
+    3. Tendance : la saison précédente (N-1) entre aussi dans le modèle, via la progression entre N-1 et N.
+       La saison N-1 est ignorée si c'était la saison rookie du joueur (un rookie progresse souvent pour de bon).
 """
 
 import nflreadpy as nfl
@@ -60,15 +62,39 @@ def ppm_ajuste(ppm, matchs, position, parametres):
     return (matchs * ppm + k * moyenne) / (matchs + k)
 
 
-def variables(donnees):
-    """Entrées du modèle : âge, ppm ajusté, matchs joués (sur 17), position en 0/1."""
-    x = donnees[["age_avant", "ppm_ajuste", "matchs_17"]].copy()
+def ajouter_saison_precedente(donnees, historique, parametres, colonne_saison, saison_debut_carriere):
+    """Ajoute la tendance (ppm ajusté de N moins celui de N-1) et l'indicateur « pas de saison N-1 utilisable ».
+
+    colonne_saison : colonne qui contient la saison N de chaque ligne.
+    saison_debut_carriere : Series player_id -> première saison NFL (pour écarter la saison rookie en N-1).
+    """
+    precedente = historique[["player_id", "saison", "matchs", "points_par_match"]].rename(columns={
+        "saison": colonne_saison, "matchs": "matchs_prec", "points_par_match": "ppm_prec"})
+    precedente[colonne_saison] += 1
+    d = donnees.merge(precedente, on=["player_id", colonne_saison], how="left")
+    rookie = (d[colonne_saison] - 1) == d["player_id"].map(saison_debut_carriere)
+    utilisable = d["ppm_prec"].notna() & ~rookie
+    ppm_prec = ppm_ajuste(d["ppm_prec"].fillna(0), d["matchs_prec"].fillna(0), d["position"], parametres)
+    d["tendance"] = np.where(utilisable, d["ppm_ajuste"] - ppm_prec, 0.0)
+    d["sans_saison_prec"] = (~utilisable).astype(float)
+    return d
+
+
+def variables(donnees, tendance=None):
+    """Entrées du modèle : âge, ppm ajusté, matchs joués (sur 17), tendance, position en 0/1.
+
+    tendance=None : la tendance est utilisée si les données la contiennent (voir ajouter_saison_precedente).
+    """
+    if tendance is None:
+        tendance = "tendance" in donnees.columns
+    colonnes = ["age_avant", "ppm_ajuste", "matchs_17"] + (["tendance", "sans_saison_prec"] if tendance else [])
+    x = donnees[colonnes].copy()
     for pos in POSITIONS:
         x[f"est_{pos}"] = (donnees["position"] == pos).astype(float)
     return x
 
 
-def paires_saisons(historique, parametres):
+def paires_saisons(historique, parametres, saison_debut_carriere=None):
     """Exemples « saison N → saison N+1 » : au moins 1 match en N (le shrinkage gère les petits échantillons),
     au moins 4 matchs en N+1 (la saison à prédire)."""
     avant = historique[["player_id", "saison", "age", "matchs", "points_par_match"]].rename(columns={
@@ -79,9 +105,17 @@ def paires_saisons(historique, parametres):
     paires = paires[paires["matchs"] >= MATCHS_MINIMUM_CIBLE].copy()
     paires["ppm_ajuste"] = ppm_ajuste(paires["ppm_avant"], paires["matchs_avant"], paires["position"], parametres)
     paires["matchs_17"] = paires["matchs_avant"]  # saisons complètes : déjà sur 17 matchs
+    if saison_debut_carriere is not None:
+        paires["saison_avant"] = paires["saison"] - 1
+        paires = ajouter_saison_precedente(paires, historique, parametres, "saison_avant", saison_debut_carriere)
     return paires
 
 
-def entrainer(paires):
+def entrainer(paires, tendance=None):
     """Régression linéaire (les 4 colonnes de position jouent le rôle de constante)."""
-    return LinearRegression(fit_intercept=False).fit(variables(paires), paires["ppm_cible"])
+    return LinearRegression(fit_intercept=False).fit(variables(paires, tendance), paires["ppm_cible"])
+
+
+def debut_carriere(joueurs_sleeper, saison_en_cours):
+    """Première saison NFL de chaque joueur, d'après ses années d'expérience dans Sleeper."""
+    return pd.Series({pid: saison_en_cours - (j.get("years_exp") or 0) for pid, j in joueurs_sleeper.items()})
