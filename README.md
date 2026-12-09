@@ -227,3 +227,9 @@ python rapport_top20.py       # → rapports/top20_ligue.html (top 20 avec curse
 | `verifier_rapport.py`, `tests/` | vérification des rapports et son test |
 | `dashboard.py` | tableau de bord |
 | `graphiques/` | graphiques exportés en PNG |
+
+## Auteur
+
+**Ismael Saidi**. Le projet a été développé avec l'aide de Claude (Anthropic), un assistant IA, utilisé pour le code,
+les analyses et la rédaction du rapport hebdomadaire. Chaque étape a été expliquée, puis validée par l'auteur avant
+d'être versionnée.
