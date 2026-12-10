@@ -28,7 +28,7 @@ chiffres qu'on peut vérifier ?
 
 ## 2. L'approche
 
-Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-17), chacune expliquée,
+Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19), chacune expliquée,
 validée, puis versionnée.
 
 ```
@@ -49,6 +49,10 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     │
                                                     ▼
                                5. Tableau de bord HTML lisible sur téléphone (US-15)
+                                                    │
+                                                    ▼
+                               6. Aide à la décision : analyse d'échange, alertes de
+                                  ballottage, calculateur d'échange (US-17 à US-19)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -82,6 +86,22 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
      reconstruction à l'avenir et aux choix de repêchage ;
    - selon l'**impact sur l'alignement de départ** d'izzi, recalculé avant et après l'échange ;
    - par une **prime de consolidation** : un très bon joueur vaut plus que deux moyens.
+
+   `alertes_ballottage.py` (US-18) passe en revue les agents libres de la ligue (429 QB/RB/WR/TE au 9/12/2026).
+   Pour chacun, il donne :
+   - sa **valeur US-11**, calculée avec la même formule que pour les joueurs des rosters ;
+   - sa **popularité récente** : nombre d'ajouts dans toutes les ligues Sleeper sur les dernières 72 h ;
+   - l'**effet de son arrivée sur l'alignement** d'izzi, en libérant le joueur du banc qui a le moins de valeur
+     (au moins 3 QB gardés, Superflex oblige).
+
+   Une alerte est levée au-dessus d'un seuil de valeur (40 par défaut, environ le 70ᵉ centile des joueurs des
+   rosters). Le 9/12/2026, aucun agent libre ne l'atteint : ils sont tous proches du niveau du remplaçant.
+
+   `calculateur_echange.py` (US-19) met l'analyseur d'échange dans une **page HTML autonome**, lisible sur
+   téléphone. On coche les joueurs et les choix de chaque côté, et le verdict est recalculé à chaque clic, avec
+   les 4 étapes de l'ajustement, les 3 raisons et une contre-offre ajoutable en un clic. La page refait en
+   JavaScript exactement les calculs d'`analyse_echange.py`. Un test vérifie que les deux donnent les mêmes
+   résultats sur 7 échanges.
 
 ## 3. Résultats clés
 
@@ -180,6 +200,11 @@ outil qui tient compte de la situation de l'équipe.
 - **Rapport** : la rédaction par l'IA se fait encore par copier-coller du prompt dans un assistant.
 - **Analyseur d'échange** : ses réglages (poids par statut, consolidation, seuils du verdict) sont des choix
   raisonnables, pas des valeurs mesurées. L'alignement ignore les blessures et les semaines de bye.
+- **Alertes de ballottage** : la popularité Sleeper vient surtout de ligues annuelles. Elle signale un besoin
+  immédiat (blessure, remplaçant d'une semaine), pas une valeur dynasty. Le seuil de 40 est un choix raisonné, pas
+  une valeur mesurée.
+- **Calculateur d'échange** : la page contient les données du jour où elle a été générée. Il faut relancer
+  `calculateur_echange.py` après chaque mise à jour des valeurs.
 
 **Prochaines étapes**
 1. Enrichir la projection avec le volume de jeu et les changements d'équipe, et faire varier l'effet de l'âge selon
@@ -232,6 +257,13 @@ python rapport_top20.py       # → rapports/top20_ligue.html (top 20 avec curse
 # 6. Analyse d'une proposition d'échange (joueurs ou choix « AAAA Rn Équipe », séparés par des virgules)
 python analyse_echange.py --donne "Tyler Warren,Antonio Williams" --recoit "Cam Ward"
 python analyse_echange.py --donne "Justin Herbert,2028 R1 izzi" --recoit "Bo Nix"
+python calculateur_echange.py # → dashboard/echange.html, le même calcul dans une page à cocher
+python tests/test_calculateur_echange.py   # la page et le script donnent les mêmes résultats (Chrome requis)
+
+# 7. Alertes de ballottage (agents libres)
+python alertes_ballottage.py              # seuil de valeur par défaut (40) → alertes/alertes_AAAA-MM-JJ.md
+python alertes_ballottage.py --seuil 0    # tout voir, pour calibrer le seuil
+python alertes_ballottage.py --heures 24  # popularité sur les dernières 24 h
 ```
 
 **Où trouver quoi**
@@ -243,9 +275,11 @@ python analyse_echange.py --donne "Justin Herbert,2028 R1 izzi" --recoit "Bo Nix
 | `pyramide_age.ipynb`, `statut_equipes.ipynb`, `modele_projection.ipynb`, `valeur_dynasty.ipynb`, `valeur_choix.ipynb` | analyses expliquées pas à pas, avec graphiques et commentaires datés |
 | `prompts/rapport_hebdo.md`, `rapport.py` | gabarit de prompt et construction du contexte |
 | `rapports/` | contextes, rapports, vérifications et page du top 20 |
-| `verifier_rapport.py`, `tests/` | vérification des rapports et son test |
-| `dashboard.py` | tableau de bord |
+| `verifier_rapport.py`, `tests/` | vérification des rapports, tests du vérificateur et du calculateur |
+| `dashboard.py`, `dashboard/` | tableau de bord ; pages générées, non versionnées |
 | `analyse_echange.py` | verdict sur une proposition d'échange (réglages en constantes en haut du fichier) |
+| `calculateur_echange.py` | calculateur d'échange en page HTML autonome |
+| `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
 | `graphiques/` | graphiques exportés en PNG |
 
 ## Auteur
