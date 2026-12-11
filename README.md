@@ -197,7 +197,8 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 - **trois indicateurs** : WAR total d'izzi, son meilleur joueur et son rang parmi les 12 équipes ;
 - **un classement triable** : WAR total, WAR par match joué et matchs joués ;
 - **le WAR par position** : pour QB, RB, WR ou TE, un graphique en barres de tous les joueurs de la ligue, du plus
-  grand WAR total au plus petit, ceux d'izzi en bleu. Un curseur limite l'affichage aux meilleurs ;
+  grand WAR au plus petit, ceux d'izzi en bleu. On choisit la mesure : WAR total, ou WAR par match joué (joueurs
+  avec au moins 4 matchs seulement). Un curseur limite l'affichage aux meilleurs ;
 - **le graphique du WAR hebdomadaire et cumulé** de plusieurs joueurs, avec un trou dans la courbe pour chaque bye
   ou absence ;
 - **des alertes**, surlignées sur le graphique et listées dans un tableau, avec des seuils réglables :
