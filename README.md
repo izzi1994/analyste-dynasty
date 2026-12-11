@@ -29,7 +29,7 @@ chiffres qu'on peut vérifier ?
 ## 2. L'approche
 
 Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, puis WAR-01 à
-WAR-11), chacune expliquée, validée, puis versionnée.
+WAR-12), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -56,7 +56,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     │
                                                     ▼
                                7. WAR : victoires apportées par chaque joueur, semaine
-                                  par semaine, face au remplaçant (WAR-01 à WAR-11)
+                                  par semaine, face au remplaçant (WAR-01 à WAR-12)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -106,7 +106,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    les 4 étapes de l'ajustement, les 3 raisons et une contre-offre ajoutable en un clic. La page refait en
    JavaScript exactement les calculs d'`analyse_echange.py`. Un test vérifie que les deux donnent les mêmes
    résultats sur 7 échanges.
-7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-11). Combien de victoires un joueur a-t-il
+7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-12). Combien de victoires un joueur a-t-il
    réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
    l'application et les résultats sont détaillés dans la section 4.
 
@@ -192,13 +192,18 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 
 ### L'application
 
-`app_war.py` (Streamlit, WAR-05 à WAR-07, WAR-10 et WAR-11) met ces résultats à portée de clic :
+`app_war.py` (Streamlit, WAR-05 à WAR-07, WAR-10 à WAR-12) met ces résultats à portée de clic :
 - **filtres** : positions, équipe de la ligue (izzi par défaut, ou toute la ligue) et recherche par nom ;
 - **trois indicateurs** : WAR total d'izzi, son meilleur joueur et son rang parmi les 12 équipes ;
 - **un classement triable** : WAR total, WAR par match joué et matchs joués ;
 - **le WAR par position** : pour QB, RB, WR ou TE, un graphique en barres de tous les joueurs de la ligue, du plus
   grand WAR au plus petit, ceux d'izzi en bleu. On choisit la mesure : WAR total, ou WAR par match joué (joueurs
   avec au moins 4 matchs seulement). Un curseur limite l'affichage aux meilleurs ;
+- **les tiers et les chutes** sur ce même graphique : un trait rouge marque chaque chute d'au moins 0,10 victoire
+  (0,010 par match) entre deux joueurs voisins, et les joueurs entre deux chutes forment un tier. Un tier dont tous
+  les joueurs tiennent dans la hauteur d'une chute est plat (fond vert) : ils se valent. Un tableau résume chaque
+  tier (taille, WAR haut et bas, chute vers le suivant, joueurs d'izzi) ; le seuil se règle. Chez les RB, Gibbs
+  est seul en tête avec 0,70 victoire d'avance, et Jeanty forme un tier plat avec Henry ;
 - **le WAR hebdomadaire par position, médiane et bande** : pour chaque position, la médiane du WAR de la semaine
   en tirets et une bande entre le 25ᵉ et le 75ᵉ percentile, calculées sur les joueurs des rosters de la ligue qui
   ont joué (sans les agents libres). Les joueurs d'izzi sont superposés en lignes pleines, nommés au bout de leur
@@ -371,7 +376,7 @@ python war_distributions.py   # WAR-01 → data/processed/distributions_semaines
 python war_references.py      # WAR-02 → data/processed/references_semaines.csv
 python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv (statut joué / absent / bye),
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
-streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10, WAR-11 → application sur http://localhost:8501
+streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 à WAR-12 → application sur http://localhost:8501
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
 ```
 
