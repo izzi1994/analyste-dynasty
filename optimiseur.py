@@ -1,16 +1,18 @@
-"""Optimiseur d'alignement d'izzi pour la semaine à venir (OPT-03).
+"""Optimiseur d'alignement d'izzi pour la semaine à venir (OPT-03, exclusions et secours OPT-04).
 
 Utilisation :
     python optimiseur.py                # roster d'izzi en direct sur l'API Sleeper
     python optimiseur.py --hors-ligne   # roster de data/raw/roster_joueurs.csv (collecte.py)
     → data/processed/alignement_izzi.csv  (une ligne par joueur : case choisie ou raison d'être sur le banc)
-    → affiche l'alignement optimal, le banc, et la comparaison avec l'alignement actuel dans Sleeper
+    → affiche les joueurs exclus et leur raison, l'alignement optimal, un remplaçant de secours pour chaque
+      titulaire Questionable ou Doubtful, le banc, et la comparaison avec l'alignement actuel dans Sleeper
 
 Entrées :
 - data/processed/projections_semaine.csv (OPT-01) : points projetés de chaque joueur pour la semaine à venir ;
 - règles d'alignement de la ligue (OPT-02, regles_alignement.py) : 11 cases et positions admises ;
 - roster d'izzi (Sleeper) : joueurs, IR (reserve), taxi, titulaires actuels ;
-- base des joueurs Sleeper (cache d'un jour, equipe.py) : équipe NFL, positions et statut de blessure ;
+- base des joueurs Sleeper (data/players_nfl.json, equipe.py) : équipe NFL, positions et statut de blessure
+  (injury_status). Le cache est retéléchargé s'il a plus de 24 h ; son âge est affiché ;
 - calendrier nflverse : équipes en bye la semaine projetée.
 
 Méthode : maximiser la somme des points projetés des 11 titulaires, chaque case recevant un joueur admis
@@ -19,16 +21,22 @@ scipy.optimize.linear_sum_assignment (algorithme hongrois), pas par un remplissa
 peut se tromper avec les FLEX : placer d'abord le meilleur RB en SUPER_FLEX peut priver une case RB, alors que
 le QB 2 y aurait rapporté plus.
 
-Joueurs écartés avant l'optimisation (raison affichée) :
-- en IR ou dans le taxi squad : Sleeper ne permet pas de les aligner ;
-- en bye : leur équipe NFL n'a pas de match la semaine projetée ;
-- blessés : statut Sleeper Out, IR, PUP, Sus (suspendu), NA (non disponible) ou Doubtful (très rarement aligné).
-  Les Questionable restent alignables, avec leur projection entière, et sont signalés : à revoir avant le match.
+Joueurs exclus avant l'optimisation (liste affichée, avec la raison) :
+- en bye : leur équipe NFL n'a pas de match la semaine projetée (calendrier nflverse) ;
+- blessés : injury_status Sleeper Out, IR ou Sus (suspendu) ;
+- en IR ou dans le taxi squad du roster : Sleeper ne permet pas de les aligner.
+Les autres statuts restent alignables avec leur projection entière. Questionable et Doubtful sont signalés par un
+avertissement, et chaque titulaire ainsi signalé reçoit un plan de secours : on relance l'optimisation sans lui.
+Le secours est le joueur du banc qui entre alors ; si aucun joueur du banc n'est admis dans sa case, un autre
+titulaire change de case pour lui faire place (ex. un WR passe de WRRB_FLEX en WR et un RB du banc entre en
+WRRB_FLEX), et ce déplacement est affiché. Chaque plan suppose un seul forfait ; un même joueur peut servir de
+secours à plusieurs titulaires.
 Un joueur sans projection (aucun match joué cette saison) vaut 0 point. S'il manque de joueurs disponibles pour
 une case, elle reste vide.
 """
 
 import sys
+import time
 from pathlib import Path
 
 import nflreadpy as nfl
@@ -36,7 +44,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
-from equipe import charger_joueurs
+from equipe import CACHE_JOUEURS, charger_joueurs
 from ligue import API, LEAGUE_ID, get_json
 from rapport import MOI
 from regles_alignement import ROSTER_JOUEURS, lire_regles, positions_joueur
@@ -44,8 +52,8 @@ from war_distributions import roster_id_moi
 
 PROJECTIONS = Path("data/processed/projections_semaine.csv")
 SORTIE = Path(f"data/processed/alignement_{MOI}.csv")
-BLESSES = {"Out", "IR", "PUP", "Sus", "NA", "Doubtful"}
-A_SURVEILLER = {"Questionable"}
+BLESSES = {"Out", "IR", "Sus"}  # exclus d'office (Sus = suspendu)
+A_SURVEILLER = {"Questionable", "Doubtful"}  # alignables, avec avertissement et remplaçant de secours
 EQUIPES_SLEEPER_NFLVERSE = {"LAR": "LA"}  # codes d'équipe qui diffèrent entre Sleeper et nflverse
 INTERDIT = -1e9  # score d'un joueur dans une case qui ne l'admet pas
 
@@ -81,14 +89,14 @@ def candidats(roster: dict, joueurs_sleeper: dict, projections: pd.DataFrame, by
         j = joueurs_sleeper.get(pid, {})
         equipe = j.get("team") or ""
         blessure = j.get("injury_status") or ""
-        if pid in roster["ir"]:
-            ecarte = "IR"
-        elif pid in roster["taxi"]:
-            ecarte = "taxi"
-        elif EQUIPES_SLEEPER_NFLVERSE.get(equipe, equipe) in bye:
-            ecarte = "bye"
+        if EQUIPES_SLEEPER_NFLVERSE.get(equipe, equipe) in bye:
+            ecarte = f"bye ({equipe})"
         elif blessure in BLESSES:
             ecarte = f"blessé ({blessure})"
+        elif pid in roster["ir"]:
+            ecarte = "case IR du roster"
+        elif pid in roster["taxi"]:
+            ecarte = "taxi squad"
         elif not equipe:
             ecarte = "sans équipe NFL"
         else:
@@ -112,6 +120,21 @@ def optimiser(cases: list[dict], d: pd.DataFrame) -> pd.Series:
     return pd.Series(lignes[gardes], index=alignables.index[colonnes[gardes]])
 
 
+def secours(cases: list[dict], d: pd.DataFrame, titulaire_index) -> dict:
+    """Plan de secours si un titulaire ne joue pas : nouvel alignement optimal sans lui. Rend les entrants (joueurs
+    du banc), les déplacements de case des autres titulaires et la perte de points."""
+    sans_lui = d.copy()
+    sans_lui.loc[titulaire_index, "ecarte"] = "forfait supposé"
+    nouvelle = optimiser(cases, sans_lui)
+    avant = d.loc[d["case"] != "", "case"]
+    apres = pd.Series([cases[i]["case"] for i in nouvelle.values], index=nouvelle.index)
+    entrants = d.loc[apres.index.difference(avant.index)]
+    deplaces = [(d.loc[i, "nom"], avant[i], apres[i]) for i in apres.index.intersection(avant.index)
+                if avant[i] != apres[i]]
+    return {"entrants": entrants, "deplaces": deplaces,
+            "perte": d.loc[apres.index, "projection"].sum() - d.loc[avant.index, "projection"].sum()}
+
+
 def main():
     hors_ligne = "--hors-ligne" in sys.argv
     projections_csv = pd.read_csv(PROJECTIONS, dtype={"sleeper_id": str})
@@ -122,13 +145,20 @@ def main():
     roster = roster_moi(hors_ligne)
     bye = equipes_en_bye(semaine)
 
-    d = candidats(roster, charger_joueurs(), projections, bye)
+    joueurs_sleeper = charger_joueurs()  # retéléchargé si le cache a plus de 24 h
+    age_cache = (time.time() - CACHE_JOUEURS.stat().st_mtime) / 3600
+    d = candidats(roster, joueurs_sleeper, projections, bye)
     affectation = optimiser(cases, d)
     d["case"] = d.index.map(lambda i: cases[affectation[i]]["case"] if i in affectation.index else "")
     d["ordre"] = d.index.map(lambda i: affectation.get(i, len(cases)))
 
-    print(f"Alignement optimal d'{MOI}, semaine {semaine} (roster : {roster['source']} ; "
-          f"équipes en bye : {', '.join(sorted(bye)) or 'aucune'})\n")
+    print(f"Optimiseur d'{MOI}, semaine {semaine} · roster : {roster['source']} · statuts de blessure Sleeper "
+          f"mis à jour il y a {age_cache:.0f} h · équipes en bye : {', '.join(sorted(bye)) or 'aucune'}\n")
+    exclus = d[d["ecarte"] != ""].sort_values(["ecarte", "projection"], ascending=[True, False])
+    print(f"Joueurs exclus ({len(exclus)}) :")
+    print(exclus[["nom", "equipe_nfl", "projection", "ecarte"]].rename(columns={"ecarte": "raison"})
+          .round(1).to_string(index=False))
+    print(f"\nAlignement optimal :")
     titulaires = d[d["case"] != ""].sort_values("ordre")
     vue = titulaires[["case", "nom", "equipe_nfl", "projection", "blessure"]].copy()
     vue["blessure"] = vue["blessure"].where(vue["blessure"].isin(A_SURVEILLER), "")
@@ -138,13 +168,24 @@ def main():
           + (f" ({vides} case(s) vide(s) faute de joueur disponible)" if vides else ""))
     douteux = titulaires[titulaires["blessure"].isin(A_SURVEILLER)]
     if len(douteux):
-        print(f"À surveiller avant le match (Questionable) : {', '.join(douteux['nom'])}")
+        print(f"\n⚠ {len(douteux)} titulaire(s) Questionable ou Doubtful : à vérifier avant leur match, avec un "
+              "remplaçant de secours :")
+        for i, t in douteux.iterrows():
+            plan = secours(cases, d, i)
+            if plan["entrants"].empty:
+                relais = "aucun joueur du banc ne peut le remplacer"
+            else:
+                relais = "secours " + ", ".join(
+                    f"{e['nom']} ({e['equipe_nfl']}, {e['projection']:.1f}"
+                    + (f", lui aussi {e['blessure']}" if e["blessure"] in A_SURVEILLER else "") + ")"
+                    for _, e in plan["entrants"].iterrows())
+            relais += "".join(f" ; {n} passe de {a} à {b}" for n, a, b in plan["deplaces"])
+            print(f"  {t['case']:<10} {t['nom']} ({t['blessure']}, {t['projection']:.1f}) → {relais} "
+                  f"[{plan['perte']:+.1f} pt]")
 
-    banc = d[d["case"] == ""].copy()
-    banc["raison"] = banc["ecarte"].replace("", "moins bon projeté")
-    banc = banc.sort_values(["raison", "projection"], ascending=[True, False])
-    print("\nBanc :")
-    print(banc[["nom", "positions", "equipe_nfl", "projection", "raison"]]
+    banc = d[(d["case"] == "") & (d["ecarte"] == "")].sort_values("projection", ascending=False)
+    print("\nBanc disponible (moins bons projetés) :")
+    print(banc[["nom", "positions", "equipe_nfl", "projection", "blessure"]]
           .assign(positions=lambda b: b["positions"].map("/".join)).round(1).to_string(index=False))
 
     actuels = d[d["titulaire_actuel"]]
