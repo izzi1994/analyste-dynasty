@@ -1,4 +1,4 @@
-"""Application Streamlit du WAR : classement filtrable et évolution semaine par semaine (WAR-05, WAR-06).
+"""Application Streamlit du WAR : classement, évolution semaine par semaine et alertes (WAR-05 à WAR-07).
 
 Utilisation :
     python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
@@ -8,7 +8,17 @@ Barre latérale : positions (choix multiple), équipe de la ligue (izzi par déf
 recherche par nom.
 Page principale : 3 indicateurs pour izzi (WAR total, meilleur joueur, rang parmi les équipes de la ligue), puis le
 classement, triable en cliquant sur l'en-tête d'une colonne, et enfin le graphique du WAR hebdomadaire et cumulé
-des joueurs choisis (les 3 premiers du classement par défaut).
+des joueurs choisis (les 3 premiers du classement par défaut), avec les alertes surlignées, et le tableau des
+alertes des joueurs du classement.
+
+Alertes (WAR-07), calculées sur les semaines jouées seulement, en moyenne mobile (MM) du WAR sur FENETRE matchs :
+- zone morte : la MM reste sous le seuil (0 = niveau du remplaçant) pendant au moins DUREE_MIN matchs d'affilée ;
+- chute : la MM tombe sous la moyenne des matchs joués avant la fenêtre (la référence, au moins REF_MIN matchs)
+  d'au moins SEUIL_CHUTE victoire par match, alors que cette référence était au-dessus du seuil de zone morte
+  (un joueur déjà sous le remplaçant ne « chute » pas). La référence n'utilise que le passé : c'est ce qu'on aurait
+  vu en temps réel.
+Les seuils se règlent dans la barre latérale. Une alerte couvre les semaines de la première fenêtre à la dernière
+semaine signalée ; elle est « en cours » si elle va jusqu'au dernier match joué du joueur.
 
 Choix :
 - Les mesures saison sont recalculées par mesures_saison() de war.py, la même fonction que le script : WAR total
@@ -39,6 +49,11 @@ AGENTS_LIBRES = "agent libre"
 # Palette catégorielle distincte et lisible en clair comme en sombre (8 joueurs au plus à la fois).
 COULEURS = ["#2a6fdb", "#e8743b", "#19a979", "#d64550", "#8e6bd6", "#b8860b", "#13a4b4", "#c45ab3"]
 MAX_JOUEURS = len(COULEURS)
+# Surlignage des alertes : bandes larges et transparentes, couleurs hors de la palette des joueurs.
+BANDES = {"zone morte": "rgba(110, 110, 110, 0.30)", "chute": "rgba(240, 175, 30, 0.45)"}
+# Réglages par défaut des alertes, ajustables dans la barre latérale.
+FENETRE, DUREE_MIN, SEUIL_ZONE, SEUIL_CHUTE = 3, 3, 0.0, 0.10
+REF_MIN = 4  # matchs joués avant la fenêtre pour qu'une référence de chute compte
 
 
 @st.cache_data
@@ -51,14 +66,83 @@ def charger(chemin: Path, date_modif: float) -> tuple[pd.DataFrame, pd.DataFrame
     return hebdo, mesures_saison(hebdo)
 
 
-def graphique_war(hebdo: pd.DataFrame, joueurs: list[str]) -> go.Figure:
-    """WAR hebdomadaire (en haut) et cumulé (en bas) des joueurs choisis ; trous en bye et en absence."""
+def suites(masque: pd.Series) -> list[tuple[int, int]]:
+    """Positions (début, fin) de chaque suite de True consécutifs."""
+    resultat, debut = [], None
+    for i, vrai in enumerate(list(masque) + [False]):
+        if vrai and debut is None:
+            debut = i
+        elif not vrai and debut is not None:
+            resultat.append((debut, i - 1))
+            debut = None
+    return resultat
+
+
+@st.cache_data
+def detecter_alertes(hebdo: pd.DataFrame, fenetre: int, duree_min: int, seuil_zone: float,
+                     seuil_chute: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Alertes (une ligne par zone morte ou chute) et moyenne mobile de chaque semaine jouée."""
+    joues = hebdo[hebdo["statut"] == "joué"].sort_values(["nom", "semaine"])
+    alertes, moyennes = [], []
+    for nom, g in joues.groupby("nom", sort=False):
+        g = g.reset_index(drop=True)
+        mm = g["war"].rolling(fenetre, min_periods=fenetre).mean()
+        reference = g["war"].expanding().mean().shift(fenetre)  # moyenne des matchs avant la fenêtre
+        matchs_avant = pd.Series(range(len(g))) - fenetre + 1
+        moyennes.append(pd.DataFrame({"nom": nom, "semaine": g["semaine"], "mm": mm}))
+        candidats = [("zone morte", s) for s in suites(mm < seuil_zone) if s[1] - s[0] + 1 >= duree_min]
+        chute = (reference - mm >= seuil_chute) & (matchs_avant >= REF_MIN) & (reference > seuil_zone)
+        candidats += [("chute", s) for s in suites(chute)]
+        for type_, (a, b) in candidats:
+            alertes.append({
+                "nom": nom, "equipe_fantasy": g.at[0, "equipe_fantasy"], "type": type_,
+                "debut": int(g.at[a - fenetre + 1, "semaine"]), "fin": int(g.at[b, "semaine"]),
+                "duree": b - a + 1, "mm_min": mm[a:b + 1].min(),
+                "reference": reference[a:b + 1].max() if type_ == "chute" else None,
+                "baisse": (reference - mm)[a:b + 1].max() if type_ == "chute" else None,
+                "en_cours": b == len(g) - 1,
+            })
+    colonnes = ["nom", "equipe_fantasy", "type", "debut", "fin", "duree", "mm_min", "reference", "baisse",
+                "en_cours"]
+    alertes = pd.DataFrame(alertes, columns=colonnes)
+    return alertes, pd.concat(moyennes, ignore_index=True)
+
+
+def graphique_war(hebdo: pd.DataFrame, joueurs: list[str], alertes: pd.DataFrame | None = None,
+                  moyennes: pd.DataFrame | None = None) -> go.Figure:
+    """WAR hebdomadaire (en haut) et cumulé (en bas) des joueurs choisis ; trous en bye et en absence.
+
+    alertes : surlignées sur le WAR de la semaine par une bande large sous la courbe du joueur.
+    moyennes : si fournie, la moyenne mobile de chaque joueur en pointillé.
+    """
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08,
                         subplot_titles=("WAR de la semaine", "WAR cumulé"))
     semaines = sorted(hebdo["semaine"].unique())
+    legende_bandes = set()
     for i, nom in enumerate(joueurs):
         d = hebdo[hebdo["nom"] == nom].set_index("semaine").reindex(semaines)
         couleur = COULEURS[i % len(COULEURS)]
+        if alertes is not None:
+            for a in alertes[alertes["nom"] == nom].itertuples():
+                y = d["war"].where((d.index >= a.debut) & (d.index <= a.fin))
+                detail = (f"MM min {a.mm_min:.3f}" if a.type == "zone morte"
+                          else f"baisse {a.baisse:.3f} sous {a.reference:.3f}")
+                fig.add_trace(go.Scatter(
+                    x=semaines, y=y, mode="lines+markers", connectgaps=False,
+                    line={"color": BANDES[a.type], "width": 16}, marker={"size": 16, "color": BANDES[a.type]},
+                    name=a.type.capitalize(), legendgroup=a.type, showlegend=a.type not in legende_bandes,
+                    legendrank=2000,  # après les joueurs dans la légende
+                    hovertemplate=f"<b>{nom}</b> · {a.type}<br>semaines {a.debut} à {a.fin} · {detail}"
+                                  "<extra></extra>",
+                ), row=1, col=1)
+                legende_bandes.add(a.type)
+        if moyennes is not None:
+            mm = moyennes[moyennes["nom"] == nom].set_index("semaine")["mm"].reindex(semaines)
+            fig.add_trace(go.Scatter(
+                x=semaines, y=mm, mode="lines", connectgaps=False, legendgroup=nom, showlegend=False,
+                line={"color": couleur, "width": 1.5, "dash": "dot"},
+                hovertemplate=f"<b>{nom}</b><br>semaine %{{x}} · MM %{{y:.3f}}<extra></extra>",
+            ), row=1, col=1)
         survol = [f"{st_}" + (f" · {pts:.1f} pts" if pd.notna(pts) else "")
                   for st_, pts in zip(d["statut"].fillna("—"), d["points"])]
         for ligne, colonne in ((1, "war"), (2, "war_cumule")):
@@ -115,6 +199,14 @@ def main():
         options = [TOUTE_LA_LIGUE] + equipes + [AGENTS_LIBRES]
         equipe = st.selectbox("Équipe", options, index=options.index(equipe_moi))
         recherche = st.text_input("Rechercher un joueur", placeholder="ex. Lamb")
+        st.header("Alertes")
+        fenetre = st.slider("Moyenne mobile (matchs)", 2, 5, FENETRE)
+        duree_min = st.slider("Zone morte : durée minimale (matchs)", 2, 6, DUREE_MIN)
+        seuil_zone = st.slider("Zone morte : seuil de WAR", -0.05, 0.05, SEUIL_ZONE, 0.01,
+                               help="0 = niveau du remplaçant.")
+        seuil_chute = st.slider("Chute : baisse minimale sous la référence", 0.04, 0.20, SEUIL_CHUTE, 0.01,
+                                help=f"En victoires par match, référence = moyenne d'au moins {REF_MIN} matchs "
+                                     "avant la fenêtre.")
 
     par_position = resume[resume["position"].isin(positions)]
     indicateurs(par_position, equipe_moi)
@@ -149,12 +241,36 @@ def main():
     joueurs = st.multiselect(
         f"Joueurs (jusqu'à {MAX_JOUEURS})", tous, default=classement["nom"].head(3).tolist(),
         max_selections=MAX_JOUEURS, help="Par défaut, les 3 premiers du classement filtré.")
+    alertes, moyennes = detecter_alertes(hebdo, fenetre, duree_min, seuil_zone, seuil_chute)
     if joueurs:
-        st.plotly_chart(graphique_war(hebdo, joueurs), width="stretch")
-        st.caption("Trou dans la courbe = semaine de bye ou absence (pas de WAR). "
-                   "Ligne pointillée = niveau du remplaçant.")
+        avec_mm = st.checkbox("Afficher la moyenne mobile", value=False)
+        st.plotly_chart(graphique_war(hebdo, joueurs, alertes, moyennes if avec_mm else None), width="stretch")
+        st.caption("Trou dans la courbe = semaine de bye ou absence (pas de WAR). Ligne pointillée grise = niveau "
+                   "du remplaçant. Bandes : grise = zone morte, jaune = chute.")
     else:
         st.info("Choisis au moins un joueur.")
+
+    a_afficher = (alertes[alertes["nom"].isin(classement["nom"])]
+                  .sort_values(["en_cours", "fin", "duree"], ascending=False))
+    st.subheader(f"Alertes · {equipe} · {len(a_afficher)}")
+    if a_afficher.empty:
+        st.info("Aucune alerte avec ces réglages.")
+    else:
+        a_afficher = a_afficher.assign(semaines=a_afficher["debut"].astype(str) + "–" + a_afficher["fin"].astype(str))
+        st.dataframe(
+            a_afficher[["nom", "equipe_fantasy", "type", "semaines", "duree", "mm_min", "reference", "baisse",
+                        "en_cours"]],
+            hide_index=True, width="stretch",
+            column_config={
+                "nom": "Joueur", "equipe_fantasy": "Équipe", "type": "Type", "semaines": "Semaines",
+                "duree": st.column_config.NumberColumn("Durée", help="Matchs consécutifs signalés"),
+                "mm_min": st.column_config.NumberColumn("MM la plus basse", format="%.3f"),
+                "reference": st.column_config.NumberColumn("Référence", format="%.3f",
+                                                           help="Chute : moyenne des matchs avant la fenêtre"),
+                "baisse": st.column_config.NumberColumn("Baisse", format="%.3f"),
+                "en_cours": st.column_config.CheckboxColumn("En cours", help="Va jusqu'au dernier match joué"),
+            },
+        )
 
 
 main()
