@@ -29,7 +29,7 @@ chiffres qu'on peut vérifier ?
 ## 2. L'approche
 
 Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, WAR-01 à
-WAR-12, puis OPT-01 à OPT-03), chacune expliquée, validée, puis versionnée.
+WAR-12, puis OPT-01 à OPT-04), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -61,7 +61,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     ▼
                                8. Optimisation de l'alignement : projection des points de
                                   la semaine (OPT-01), règles d'alignement (OPT-02),
-                                  optimiseur d'alignement d'izzi (OPT-03)
+                                  optimiseur d'alignement d'izzi (OPT-03, OPT-04)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -114,7 +114,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
 7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-12). Combien de victoires un joueur a-t-il
    réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
    l'application et les résultats sont détaillés dans la section 4.
-8. **Optimisation de l'alignement** (OPT-01 à OPT-03). Combien de points chaque joueur va-t-il marquer la
+8. **Optimisation de l'alignement** (OPT-01 à OPT-04). Combien de points chaque joueur va-t-il marquer la
    semaine prochaine, et quels 11 titulaires aligner pour en marquer le plus, dans le vrai format de la ligue ?
    La projection, les règles d'alignement et l'optimiseur sont détaillés dans la section 5.
 
@@ -308,17 +308,21 @@ QB laissée vide par Faufileux.
 
 ### L'optimiseur d'alignement
 
-`optimiseur.py` (OPT-03) choisit les 11 titulaires d'izzi qui maximisent la somme des points projetés, chaque case
+`optimiseur.py` (OPT-03, OPT-04) choisit les 11 titulaires d'izzi qui maximisent la somme des points projetés, chaque case
 recevant un joueur admis et chaque joueur au plus une case. C'est un problème d'affectation, résolu exactement
 (algorithme hongrois de `scipy`) : un remplissage case par case peut se tromper avec les FLEX et la SUPER_FLEX.
-Le roster est lu en direct sur Sleeper. Sont écartés avant l'optimisation les joueurs en IR ou dans le taxi, ceux
-dont l'équipe est en bye (calendrier nflverse) et les blessés (Out, IR, PUP, suspendus, non disponibles,
-Doubtful) ; les Questionable restent alignables mais sont signalés.
+Le roster est lu en direct sur Sleeper. Sont exclus avant l'optimisation, et listés avec leur raison, les joueurs
+dont l'équipe est en bye (calendrier nflverse), les blessés Out, IR ou suspendus (champ `injury_status` de la base
+Sleeper, retéléchargée si elle a plus de 24 h), et ceux en IR ou dans le taxi du roster. Les Questionable et
+Doubtful restent alignables, avec un avertissement et un plan de secours : l'optimisation est relancée sans eux, et
+le plan dit qui entre du banc et quel titulaire change de case. Un simple échange dans la même case ne suffit pas :
+sans WR disponible sur le banc, le secours d'un WR passe par Malik Nabers, qui glisse de la FLEX en WR, Tyler Warren
+prenant la FLEX.
 
 Pour la semaine 14, l'alignement optimal est projeté à **151,8 points, 9,6 de plus que l'alignement alors
 enregistré dans Sleeper** : faire entrer Jacoby Brissett, Ollie Gordon II et Kyler Murray, faire sortir Justin
 Herbert, Tyler Warren et Anthony Richardson. CeeDee Lamb (22,7 points projetés) est en bye et Tyler Shough est Out.
-Cinq titulaires sont Questionable, à revérifier avant le match. Comme la projection se trompe de 5 à 7 points en
+Cinq titulaires sont Questionable ; leur forfait coûterait de 0,9 point (Gordon) à 8,9 points (Bowers). Comme la projection se trompe de 5 à 7 points en
 moyenne, un écart de 1 ou 2 points entre deux joueurs reste un choix serré.
 
 ## 6. Décisions et leçons
@@ -456,7 +460,7 @@ jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-
 python projections.py         # OPT-01 → data/processed/projections_semaine.csv, erreur par position face à
                               # la moyenne saison et projections des joueurs d'izzi
 python regles_alignement.py   # OPT-02 → data/processed/regles_alignement.json (--api : relit en direct)
-python optimiseur.py          # OPT-03 → alignement optimal d'izzi, data/processed/alignement_izzi.csv
+python optimiseur.py          # OPT-03, OPT-04 → exclus, alignement optimal, secours d'izzi, data/processed/alignement_izzi.csv
                               # (--hors-ligne : roster de data/raw au lieu de l'API Sleeper)
 ```
 
