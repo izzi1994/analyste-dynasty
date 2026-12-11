@@ -156,8 +156,9 @@ def graphique_war(hebdo: pd.DataFrame, joueurs: list[str], alertes: pd.DataFrame
         fig.add_hline(y=0, line={"color": "#888", "width": 1, "dash": "dot"}, row=ligne, col=1)
     fig.update_xaxes(dtick=1, title_text="Semaine", row=2, col=1)
     fig.update_yaxes(title_text="victoires", zeroline=False)
-    fig.update_layout(height=620, hovermode="closest", margin={"t": 40, "b": 40},
-                      legend={"orientation": "h", "y": 1.08, "x": 0})
+    # Légende au-dessus du titre « WAR de la semaine », avec une marge haute pour ne pas le toucher.
+    fig.update_layout(height=660, hovermode="closest", margin={"t": 90, "b": 40},
+                      legend={"orientation": "h", "yanchor": "bottom", "y": 1.06, "x": 0})
     return fig
 
 
@@ -257,6 +258,10 @@ def main():
         st.info("Aucune alerte avec ces réglages.")
     else:
         a_afficher = a_afficher.assign(semaines=a_afficher["debut"].astype(str) + "–" + a_afficher["fin"].astype(str))
+        # Référence et baisse n'existent que pour les chutes : en texte, pour une case vide (et non « None »)
+        # sur les zones mortes. Toutes les valeurs ont 3 décimales, le tri du texte suit donc l'ordre des nombres.
+        for colonne in ("reference", "baisse"):
+            a_afficher[colonne] = a_afficher[colonne].map(lambda x: "" if pd.isna(x) else f"{x:.3f}")
         st.dataframe(
             a_afficher[["nom", "equipe_fantasy", "type", "semaines", "duree", "mm_min", "reference", "baisse",
                         "en_cours"]],
@@ -265,9 +270,9 @@ def main():
                 "nom": "Joueur", "equipe_fantasy": "Équipe", "type": "Type", "semaines": "Semaines",
                 "duree": st.column_config.NumberColumn("Durée", help="Matchs consécutifs signalés"),
                 "mm_min": st.column_config.NumberColumn("MM la plus basse", format="%.3f"),
-                "reference": st.column_config.NumberColumn("Référence", format="%.3f",
-                                                           help="Chute : moyenne des matchs avant la fenêtre"),
-                "baisse": st.column_config.NumberColumn("Baisse", format="%.3f"),
+                "reference": st.column_config.TextColumn("Référence",
+                                                         help="Chute : moyenne des matchs avant la fenêtre"),
+                "baisse": st.column_config.TextColumn("Baisse"),
                 "en_cours": st.column_config.CheckboxColumn("En cours", help="Va jusqu'au dernier match joué"),
             },
         )
