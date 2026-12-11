@@ -29,7 +29,7 @@ chiffres qu'on peut vérifier ?
 ## 2. L'approche
 
 Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, WAR-01 à
-WAR-12, puis OPT-01 à OPT-04), chacune expliquée, validée, puis versionnée.
+WAR-12, puis OPT-01 à OPT-05), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -61,7 +61,8 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     ▼
                                8. Optimisation de l'alignement : projection des points de
                                   la semaine (OPT-01), règles d'alignement (OPT-02),
-                                  optimiseur d'alignement d'izzi (OPT-03, OPT-04)
+                                  optimiseur d'alignement d'izzi (OPT-03, OPT-04), page
+                                  « Alignement optimal » de l'application (OPT-05)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -114,9 +115,10 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
 7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-12). Combien de victoires un joueur a-t-il
    réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
    l'application et les résultats sont détaillés dans la section 4.
-8. **Optimisation de l'alignement** (OPT-01 à OPT-04). Combien de points chaque joueur va-t-il marquer la
+8. **Optimisation de l'alignement** (OPT-01 à OPT-05). Combien de points chaque joueur va-t-il marquer la
    semaine prochaine, et quels 11 titulaires aligner pour en marquer le plus, dans le vrai format de la ligue ?
-   La projection, les règles d'alignement et l'optimiseur sont détaillés dans la section 5.
+   La projection, les règles d'alignement, l'optimiseur et sa page dans l'application sont détaillés dans la
+   section 5.
 
 ## 3. Résultats clés
 
@@ -322,8 +324,23 @@ prenant la FLEX.
 Pour la semaine 14, l'alignement optimal est projeté à **151,8 points, 9,6 de plus que l'alignement alors
 enregistré dans Sleeper** : faire entrer Jacoby Brissett, Ollie Gordon II et Kyler Murray, faire sortir Justin
 Herbert, Tyler Warren et Anthony Richardson. CeeDee Lamb (22,7 points projetés) est en bye et Tyler Shough est Out.
-Cinq titulaires sont Questionable ; leur forfait coûterait de 0,9 point (Gordon) à 8,9 points (Bowers). Comme la projection se trompe de 5 à 7 points en
-moyenne, un écart de 1 ou 2 points entre deux joueurs reste un choix serré.
+Cinq titulaires sont Questionable ; leur forfait coûterait de 0,9 point (Gordon) à 8,9 points (Bowers). Comme la
+projection se trompe de 5 à 7 points en moyenne, un écart de 1 ou 2 points entre deux joueurs reste un choix serré.
+
+À total égal, un titulaire actuel garde sa case : plusieurs cases admettent les mêmes joueurs (trois WRRB_FLEX, la
+FLEX…), et sans ce départage l'optimiseur proposait des changements de case sans aucun gain.
+
+### La page « Alignement optimal »
+
+La deuxième page de l'application (`app_war.py`, OPT-05) montre la recommandation sans passer par le terminal :
+- en haut, le **gain projeté** (+9,6 points en semaine 14), les totaux actuel et recommandé, et la liste des
+  joueurs à faire entrer et sortir dans Sleeper ;
+- l'alignement **actuel dans Sleeper et le recommandé côte à côte, case par case**, avec les points projetés de
+  chaque joueur : en rouge les joueurs qui sortent, en vert ceux qui entrent, en bleu ceux qui changent de case ;
+  ⚠ marque les Questionable et Doubtful ;
+- un avertissement par **titulaire incertain**, avec son plan de secours et ce qu'il coûterait ;
+- l'**heure de mise à jour** du roster, des statuts de blessure et des projections, un bouton « Actualiser » qui
+  relit Sleeper, et la liste repliable des joueurs exclus et du banc.
 
 ## 6. Décisions et leçons
 
@@ -456,6 +473,7 @@ python war_references.py      # WAR-02 → data/processed/references_semaines.cs
 python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv (statut joué / absent / bye),
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
 streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 à WAR-12 → application sur http://localhost:8501
+                              # OPT-05 → page « Alignement optimal » sur http://localhost:8501/alignement
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
 python projections.py         # OPT-01 → data/processed/projections_semaine.csv, erreur par position face à
                               # la moyenne saison et projections des joueurs d'izzi
@@ -479,7 +497,7 @@ python optimiseur.py          # OPT-03, OPT-04 → exclus, alignement optimal, s
 | `calculateur_echange.py` | calculateur d'échange en page HTML autonome |
 | `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
-| `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement, WAR par position (barres, médiane et bande), graphique et alertes |
+| `app_war.py` | application Streamlit : page WAR (filtres, indicateurs d'izzi, classement, WAR par position, graphique et alertes) et page « Alignement optimal » (actuel et recommandé, gain, secours) |
 | `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
 | `projections.py` | projection des points de la semaine à venir et son test sur les semaines passées |
 | `regles_alignement.py` | règles d'alignement de la ligue (cases, FLEX, SUPER_FLEX) et positions admises de chaque joueur |
