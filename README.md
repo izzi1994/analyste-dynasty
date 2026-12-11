@@ -29,7 +29,7 @@ chiffres qu'on peut vérifier ?
 ## 2. L'approche
 
 Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, puis WAR-01 à
-WAR-09), chacune expliquée, validée, puis versionnée.
+WAR-10), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -56,7 +56,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     │
                                                     ▼
                                7. WAR : victoires apportées par chaque joueur, semaine
-                                  par semaine, face au remplaçant (WAR-01 à WAR-08)
+                                  par semaine, face au remplaçant (WAR-01 à WAR-10)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -106,7 +106,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    les 4 étapes de l'ajustement, les 3 raisons et une contre-offre ajoutable en un clic. La page refait en
    JavaScript exactement les calculs d'`analyse_echange.py`. Un test vérifie que les deux donnent les mêmes
    résultats sur 7 échanges.
-7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-08). Combien de victoires un joueur a-t-il
+7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-10). Combien de victoires un joueur a-t-il
    réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
    l'application et les résultats sont détaillés dans la section 4.
 
@@ -192,10 +192,12 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 
 ### L'application
 
-`app_war.py` (Streamlit, WAR-05 à WAR-07) met ces résultats à portée de clic :
+`app_war.py` (Streamlit, WAR-05 à WAR-07 et WAR-10) met ces résultats à portée de clic :
 - **filtres** : positions, équipe de la ligue (izzi par défaut, ou toute la ligue) et recherche par nom ;
 - **trois indicateurs** : WAR total d'izzi, son meilleur joueur et son rang parmi les 12 équipes ;
 - **un classement triable** : WAR total, WAR par match joué et matchs joués ;
+- **le WAR par position** : pour QB, RB, WR ou TE, un graphique en barres de tous les joueurs de la ligue, du plus
+  grand WAR total au plus petit, ceux d'izzi en bleu. Un curseur limite l'affichage aux meilleurs ;
 - **le graphique du WAR hebdomadaire et cumulé** de plusieurs joueurs, avec un trou dans la courbe pour chaque bye
   ou absence ;
 - **des alertes**, surlignées sur le graphique et listées dans un tableau, avec des seuils réglables :
@@ -364,7 +366,7 @@ python war_distributions.py   # WAR-01 → data/processed/distributions_semaines
 python war_references.py      # WAR-02 → data/processed/references_semaines.csv
 python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv (statut joué / absent / bye),
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
-streamlit run app_war.py      # WAR-05 à WAR-07 → application sur http://localhost:8501
+streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 → application sur http://localhost:8501
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
 ```
 
@@ -383,7 +385,7 @@ jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-
 | `calculateur_echange.py` | calculateur d'échange en page HTML autonome |
 | `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
-| `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement, graphique et alertes |
+| `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement, WAR par position, graphique et alertes |
 | `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
 | `demo_war.md` | texte d'une minute pour présenter le WAR en démo |
 | `graphiques/` | graphiques exportés en PNG |
