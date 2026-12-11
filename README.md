@@ -28,8 +28,8 @@ chiffres qu'on peut vérifier ?
 
 ## 2. L'approche
 
-Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, puis WAR-01 à
-WAR-12), chacune expliquée, validée, puis versionnée.
+Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, WAR-01 à
+WAR-12, puis OPT-01), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -57,6 +57,10 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     ▼
                                7. WAR : victoires apportées par chaque joueur, semaine
                                   par semaine, face au remplaçant (WAR-01 à WAR-12)
+                                                    │
+                                                    ▼
+                               8. Optimisation : projection des points de la semaine
+                                  à venir (OPT-01)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -109,6 +113,8 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
 7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-12). Combien de victoires un joueur a-t-il
    réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
    l'application et les résultats sont détaillés dans la section 4.
+8. **Projection de la semaine à venir** (OPT-01). Combien de points chaque joueur va-t-il marquer la semaine
+   prochaine ? La méthode et son test sur les semaines passées sont dans la section 5.
 
 ## 3. Résultats clés
 
@@ -246,7 +252,36 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 - **Chez izzi, Justin Herbert a le plus gros écart** : 56ᵉ en valeur, grâce au marché (32ᵉ), mais 123ᵉ au WAR. Il
   vaudrait mieux l'échanger pendant que le marché le cote encore haut.
 
-## 5. Décisions et leçons
+## 5. Projeter la semaine à venir
+
+`projections.py` (OPT-01) projette les points de chaque joueur pour la semaine suivante :
+
+    projection = 0,1 × moyenne des 3 derniers matchs joués + 0,9 × moyenne saison
+
+Les semaines bye et absent de `war_hebdo.csv` sont ignorées : un joueur blessé garde ses 3 derniers matchs
+réellement joués. La méthode est testée sur les semaines passées : chaque semaine de 2 à 13 est projetée avec les
+seules semaines d'avant, comme en temps réel, puis comparée aux points réels des joueurs des rosters
+(2 706 projections).
+
+| Position | Erreur moyenne, méthode | Erreur moyenne, moyenne saison seule |
+|---|---|---|
+| QB | 6,91 | 6,92 |
+| RB | 5,42 | 5,42 |
+| WR | 5,48 | 5,47 |
+| TE | 5,06 | 5,05 |
+| Toutes | 5,59 | 5,59 |
+
+**La forme récente n'apporte rien.** Plus on donne de poids aux 3 derniers matchs, plus l'erreur augmente : 5,59
+points avec la moyenne saison seule, 5,65 à parts égales, 5,83 avec la forme récente seule. Un score de semaine
+varie d'environ 7 points ; 3 matchs ne suffisent pas à séparer un vrai changement de niveau d'une série de chance.
+Même quand la forme s'écarte de plus de 5 points de la moyenne saison (153 cas), suivre la forme fait plus d'erreur
+(8,42 points) que l'ignorer (6,70). Le poids de 0,1 garde une petite part de forme pour un coût quasi nul ; le
+script réaffiche l'erreur de chaque poids à chaque exécution, pour revoir ce choix.
+
+La projection ne sait pas si le joueur jouera : la colonne `absent_derniere_semaine` signale ceux qui ont manqué
+la dernière semaine. Elle ignore aussi l'adversaire et les changements de rôle.
+
+## 6. Décisions et leçons
 
 - **Toujours comparer à une base naïve.** Un modèle n'a d'intérêt que s'il bat la règle la plus simple. Le test se
   fait **dans l'ordre du temps** (on apprend sur 2023-2024, on teste sur 2025) : un tirage au hasard aurait laissé le
@@ -271,7 +306,7 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 - **Des étapes courtes et validées.** Chaque user story est expliquée avant d'être codée, validée par le responsable,
   puis versionnée. Chaque correction du modèle est montrée en « avant / après » avant d'être appliquée.
 
-## 6. Limites et prochaines étapes
+## 7. Limites et prochaines étapes
 
 **Limites connues**
 - **Projection** :
@@ -321,7 +356,7 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
    sont les informations qui manquaient à l'IA.
 4. Mesurer après coup si les échanges recommandés ont réellement amélioré l'équipe.
 
-## 7. Comment l'exécuter
+## 8. Comment l'exécuter
 
 **Prérequis** : Python 3.12, une connexion Internet (API Sleeper et nflverse) et Google Chrome pour l'export
 des images. L'identifiant de la ligue est dans `collecte.py` (`LEAGUE_ID`).
@@ -378,6 +413,8 @@ python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv 
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
 streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 à WAR-12 → application sur http://localhost:8501
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
+python projections.py         # OPT-01 → data/processed/projections_semaine.csv, erreur par position face à
+                              # la moyenne saison et projections des joueurs d'izzi
 ```
 
 **Où trouver quoi**
@@ -397,6 +434,7 @@ jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
 | `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement, WAR par position (barres, médiane et bande), graphique et alertes |
 | `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
+| `projections.py` | projection des points de la semaine à venir et son test sur les semaines passées |
 | `demo_war.md` | texte d'une minute pour présenter le WAR en démo |
 | `graphiques/` | graphiques exportés en PNG |
 
