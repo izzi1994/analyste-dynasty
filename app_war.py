@@ -1,5 +1,5 @@
 """Application Streamlit du WAR : classement, WAR par position, évolution semaine par semaine et alertes
-(WAR-05 à WAR-07, WAR-10, WAR-11).
+(WAR-05 à WAR-07, WAR-10 à WAR-12).
 
 Utilisation :
     python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
@@ -31,6 +31,12 @@ Choix :
   d'équipe ni la recherche, qui ne servent qu'au classement.
 - Rang d'izzi : les équipes de la ligue classées par la somme du WAR total des joueurs de leur roster actuel ; les
   agents libres n'en font pas partie.
+- Tiers (WAR-12), sur le graphique en barres : les joueurs affichés, triés, sont coupés en tiers à chaque chute,
+  c'est-à-dire chaque écart d'au moins SEUIL_TIER (victoires, ou victoires par match) entre deux joueurs voisins.
+  Seuil absolu plutôt que relatif à l'écart médian : avec tous les joueurs affichés, l'écart médian devient minuscule
+  et chaque petite marche du haut du classement ouvrait un tier d'un joueur. Un tier d'au moins 2 joueurs est dit
+  plat si tous ses joueurs tiennent dans la hauteur d'une chute (WAR haut − WAR bas ≤ seuil) : ils se valent. Un
+  long tier sans chute mais d'étendue plus grande est « en pente » : le WAR y glisse peu à peu.
 - WAR hebdomadaire par position (WAR-11) : la médiane et la bande du 25e au 75e percentile sont calculées chaque
   semaine sur les joueurs des rosters de la ligue qui ont joué (agents libres exclus : avec eux, la médiane des TE
   tomberait sous le remplaçant, à −0,06, et ne décrirait plus un joueur utile). Les positions sont celles du filtre
@@ -60,6 +66,7 @@ MAX_JOUEURS = len(COULEURS)
 BLEU_MOI, GRIS_AUTRES = "#257de0", "#b4b4b4"  # mêmes couleurs que les graphiques des notebooks
 COULEUR_POSITION = {"QB": "#257de0", "RB": "#f47230", "WR": "#00b894", "TE": "#f2a600"}  # comme les notebooks
 NOMS_MAX = 40  # au-delà, les noms sous les barres deviennent illisibles
+SEUIL_TIER = {"war_total": 0.10, "war_par_match": 0.010}  # chute minimale entre deux joueurs voisins
 MESURES = {"war_total": "WAR total (victoires)", "war_par_match": "WAR par match joué (victoires par match)"}
 # Surlignage des alertes : bandes larges et transparentes, couleurs hors de la palette des joueurs.
 BANDES = {"zone morte": "rgba(110, 110, 110, 0.30)", "chute": "rgba(240, 175, 30, 0.45)"}
@@ -130,8 +137,39 @@ def joueurs_position(resume: pd.DataFrame, position: str, mesure: str) -> pd.Dat
     return d.sort_values(mesure, ascending=False).reset_index(drop=True)
 
 
+def tiers(valeurs: pd.Series, seuil: float) -> pd.DataFrame:
+    """Coupe des valeurs triées en ordre décroissant en tiers, à chaque chute d'au moins `seuil` entre voisins.
+
+    Rend, pour chaque valeur (même index) : tier (1, 2…), chute vers le joueur suivant si elle ouvre un nouveau
+    tier (sinon NaN).
+    """
+    ecarts = valeurs.diff(-1)  # écart avec le joueur suivant (positif : liste décroissante)
+    coupe = ecarts >= seuil - 1e-12
+    tier = coupe.shift(1, fill_value=False).cumsum() + 1
+    return pd.DataFrame({"tier": tier, "chute": ecarts.where(coupe)}, index=valeurs.index)
+
+
+def resume_tiers(d: pd.DataFrame, mesure: str, seuil: float, equipe_moi: str) -> pd.DataFrame:
+    """Une ligne par tier : taille, bornes, étendue, baisse moyenne par rang, plat ou en pente, chute vers le tier
+    suivant et joueurs d'izzi."""
+    lignes = []
+    for t, g in d.groupby("tier", sort=True):
+        n = len(g)
+        haut, bas = g[mesure].iloc[0], g[mesure].iloc[-1]
+        pas = (haut - bas) / (n - 1) if n > 1 else float("nan")
+        lignes.append({
+            "tier": t, "joueurs": n,
+            "de": g["nom"].iloc[0], "a": g["nom"].iloc[-1],
+            "haut": haut, "bas": bas, "pas": pas,
+            "zone": "—" if n == 1 else ("plate" if haut - bas <= seuil + 1e-12 else "en pente"),
+            "chute": g["chute"].iloc[-1],
+            "moi": ", ".join(g.loc[g["equipe_fantasy"] == equipe_moi, "nom"]),
+        })
+    return pd.DataFrame(lignes)
+
+
 def graphique_position(resume: pd.DataFrame, position: str, nombre: int, equipe_moi: str,
-                       mesure: str = "war_total") -> go.Figure:
+                       mesure: str = "war_total", seuil_tier: float | None = None) -> go.Figure:
     """WAR (total ou par match joué) des `nombre` meilleurs joueurs de la ligue à une position, en barres
     décroissantes.
 
@@ -141,15 +179,22 @@ def graphique_position(resume: pd.DataFrame, position: str, nombre: int, equipe_
     """
     d = joueurs_position(resume, position, mesure).head(nombre).copy()
     d["rang"] = d.index + 1
+    if seuil_tier is not None:
+        d = d.join(tiers(d[mesure], seuil_tier))
     chez_moi = d["equipe_fantasy"] == equipe_moi
     fig = go.Figure(go.Bar(
         x=d["nom"], y=d[mesure],
         marker={"color": [BLEU_MOI if m else GRIS_AUTRES for m in chez_moi]},
-        customdata=d[["rang", "equipe_fantasy", "matchs", "war_total", "war_par_match"]],
-        hovertemplate="<b>%{x}</b> · %{customdata[0]}ᵉ<br>%{customdata[1]}<br>WAR %{customdata[3]:.2f} en "
+        customdata=d[["rang", "equipe_fantasy", "matchs", "war_total", "war_par_match"]
+                     + (["tier"] if seuil_tier is not None else [])],
+        hovertemplate="<b>%{x}</b> · %{customdata[0]}ᵉ" + (" · tier %{customdata[5]}" if seuil_tier is not None
+                                                           else "")
+                      + "<br>%{customdata[1]}<br>WAR %{customdata[3]:.2f} en "
                       "%{customdata[2]} matchs (%{customdata[4]:.3f} par match)<extra></extra>",
     ))
     fig.add_hline(y=0, line={"color": "#888", "width": 1, "dash": "dot"})
+    if seuil_tier is not None:
+        ajouter_tiers(fig, d, mesure, seuil_tier)
     noms_lisibles = len(d) <= NOMS_MAX
     fig.update_xaxes(categoryorder="array", categoryarray=d["nom"], showticklabels=noms_lisibles,
                      tickangle=-45, title_text=None if noms_lisibles else
@@ -159,6 +204,30 @@ def graphique_position(resume: pd.DataFrame, position: str, nombre: int, equipe_
     fig.update_layout(height=520 if noms_lisibles else 460, bargap=0.15, showlegend=False,
                       margin={"t": 20, "b": 150 if noms_lisibles else 40})
     return fig
+
+
+def ajouter_tiers(fig: go.Figure, d: pd.DataFrame, mesure: str, seuil: float) -> None:
+    """Tiers en fond (gris clair un sur deux, vert pour un tier plat), étiquette « T1 »… en haut de chaque tier
+    d'au moins 2 joueurs, et chaque chute en trait rouge entre deux barres, sa hauteur écrite à mi-marche."""
+    infos = resume_tiers(d, mesure, seuil, equipe_moi="").set_index("tier")
+    positions = d.reset_index(drop=True)
+    for t, g in positions.groupby("tier"):
+        x0, x1 = g.index.min() - 0.5, g.index.max() + 0.5
+        plate = infos.loc[t, "zone"] == "plate"
+        fond = "rgba(0, 184, 148, 0.13)" if plate else ("rgba(0, 0, 0, 0.045)" if t % 2 else "rgba(0, 0, 0, 0)")
+        fig.add_vrect(x0=x0, x1=x1, fillcolor=fond, line_width=0, layer="below")
+        if len(g) >= 2:
+            fig.add_annotation(x=(x0 + x1) / 2, y=1, yref="paper", yanchor="bottom", showarrow=False,
+                               text=f"T{t}" + (" · plat" if plate else ""),
+                               font={"size": 11, "color": "#00866b" if plate else "#666"})
+    for i, chute in positions["chute"].dropna().items():
+        fig.add_vline(x=i + 0.5, line={"color": "#d64550", "width": 1.5, "dash": "dash"})
+        # Hauteur de la chute écrite à mi-marche, juste à droite du trait, au-dessus de la barre plus basse.
+        milieu = positions[mesure].iloc[i] - chute / 2
+        fig.add_annotation(x=i + 0.5, y=milieu, showarrow=False, xanchor="left", yanchor="middle", xshift=2,
+                           bgcolor="rgba(255, 255, 255, 0.85)",
+                           text=f"−{chute:.2f}" if mesure == "war_total" else f"−{chute:.3f}",
+                           font={"size": 10, "color": "#d64550"})
 
 
 def rgba(couleur: str, opacite: float) -> str:
@@ -392,11 +461,43 @@ def main():
     nb_position = len(joueurs_position(resume, position, mesure))
     nombre = col_nombre.slider("Joueurs affichés (les meilleurs d'abord)", 10, nb_position, nb_position,
                                key=f"nombre_{position}_{mesure}")
-    st.plotly_chart(graphique_position(resume, position, nombre, equipe_moi, mesure), width="stretch")
+    col_tiers, col_seuil = st.columns([2, 6])
+    avec_tiers = col_tiers.toggle("Tiers et chutes", value=True, key="tiers")
+    par_match = mesure == "war_par_match"
+    seuil_tier = col_seuil.slider(
+        "Chute minimale entre deux joueurs voisins" + (" (victoires par match)" if par_match else " (victoires)"),
+        *((0.004, 0.030, SEUIL_TIER[mesure], 0.001) if par_match else (0.04, 0.30, SEUIL_TIER[mesure], 0.01)),
+        format="%.3f" if par_match else "%.2f", key=f"seuil_tier_{mesure}", disabled=not avec_tiers,
+        help="Un écart au moins égal entre deux joueurs voisins du classement ouvre un nouveau tier.")
+    st.plotly_chart(graphique_position(resume, position, nombre, equipe_moi, mesure,
+                                       seuil_tier if avec_tiers else None), width="stretch")
     st.caption(f"Tous les joueurs de la ligue à ce poste, agents libres compris ; ceux d'{MOI} en bleu. "
                + (f"WAR par match : joueurs avec au moins {MIN_MATCHS_ECART} matchs joués seulement. "
                   if mesure == "war_par_match" else "")
                + f"Les noms s'affichent sous les barres à {NOMS_MAX} joueurs ou moins.")
+    if avec_tiers:
+        d = joueurs_position(resume, position, mesure).head(nombre)
+        d = d.join(tiers(d[mesure], seuil_tier))
+        t = resume_tiers(d, mesure, seuil_tier, equipe_moi)
+        fmt = "%.3f" if par_match else "%.2f"
+        st.caption(f"Traits rouges : chutes d'au moins {seuil_tier:{'.3f' if par_match else '.2f'}} entre deux "
+                   f"joueurs voisins. Fond vert : tier plat, dont tous les joueurs tiennent dans la hauteur d'une "
+                   "chute : ils se valent.")
+        st.dataframe(
+            t, hide_index=True, width="stretch",
+            column_config={
+                "tier": st.column_config.NumberColumn("Tier"),
+                "joueurs": st.column_config.NumberColumn("Joueurs"),
+                "de": "Du premier…", "a": "…au dernier",
+                "haut": st.column_config.NumberColumn("WAR haut", format=fmt),
+                "bas": st.column_config.NumberColumn("WAR bas", format=fmt),
+                "pas": st.column_config.NumberColumn("Baisse moyenne par rang", format="%.3f" if not par_match
+                                                     else "%.4f"),
+                "zone": "Zone",
+                "chute": st.column_config.NumberColumn("Chute vers le tier suivant", format=fmt),
+                "moi": f"Joueurs d'{MOI}",
+            },
+        )
 
     st.subheader("WAR hebdomadaire par position : médiane et joueurs d'izzi")
     tous_moi = (resume[(resume["equipe_fantasy"] == equipe_moi) & resume["position"].isin(positions)]
