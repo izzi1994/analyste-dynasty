@@ -29,7 +29,7 @@ chiffres qu'on peut vérifier ?
 ## 2. L'approche
 
 Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, WAR-01 à
-WAR-12, puis OPT-01), chacune expliquée, validée, puis versionnée.
+WAR-12, puis OPT-01 et OPT-02), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -59,8 +59,8 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                   par semaine, face au remplaçant (WAR-01 à WAR-12)
                                                     │
                                                     ▼
-                               8. Optimisation : projection des points de la semaine
-                                  à venir (OPT-01)
+                               8. Optimisation de l'alignement : projection des points de
+                                  la semaine (OPT-01), règles d'alignement (OPT-02)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -114,7 +114,8 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
    l'application et les résultats sont détaillés dans la section 4.
 8. **Projection de la semaine à venir** (OPT-01). Combien de points chaque joueur va-t-il marquer la semaine
-   prochaine ? La méthode et son test sur les semaines passées sont dans la section 5.
+   prochaine ? La méthode et son test sur les semaines passées sont dans la section 5, avec les règles
+   d'alignement de la ligue que l'optimiseur devra respecter (OPT-02).
 
 ## 3. Résultats clés
 
@@ -281,6 +282,27 @@ script réaffiche l'erreur de chaque poids à chaque exécution, pour revoir ce 
 La projection ne sait pas si le joueur jouera : la colonne `absent_derniere_semaine` signale ceux qui ont manqué
 la dernière semaine. Elle ignore aussi l'adversaire et les changements de rôle.
 
+### Les règles d'alignement de la ligue
+
+`regles_alignement.py` (OPT-02) lit le format de la ligue Sleeper, pour que l'optimiseur respecte le vrai
+format : 11 titulaires, 14 places de banc, 3 en IR et 3 en taxi.
+
+| Case | Nombre | Positions admises |
+|---|---|---|
+| QB | 1 | QB |
+| RB | 2 | RB |
+| WR | 2 | WR |
+| TE | 1 | TE |
+| FLEX | 1 | RB/WR/TE |
+| WRRB_FLEX | 3 | RB/WR |
+| SUPER_FLEX | 1 | QB/RB/WR/TE |
+
+On peut donc aligner 1 ou 2 QB, de 2 à 7 RB, de 2 à 7 WR et de 1 à 3 TE. Les trois WRRB_FLEX font la particularité
+de la ligue : un TE n'entre que par la FLEX ou la SUPER_FLEX. Un joueur est admis selon toutes ses positions
+fantasy Sleeper : Travis Hunter, « DB », est admis en WR. Un code de case inconnu arrête le script plutôt que
+d'être ignoré. Vérifiées sur les 131 titulaires des 12 équipes, les règles ne signalent qu'une anomalie : la case
+QB laissée vide par Faufileux.
+
 ## 6. Décisions et leçons
 
 - **Toujours comparer à une base naïve.** Un modèle n'a d'intérêt que s'il bat la règle la plus simple. Le test se
@@ -415,6 +437,7 @@ streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 à WAR-12 → applicati
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
 python projections.py         # OPT-01 → data/processed/projections_semaine.csv, erreur par position face à
                               # la moyenne saison et projections des joueurs d'izzi
+python regles_alignement.py   # OPT-02 → data/processed/regles_alignement.json (--api : relit en direct)
 ```
 
 **Où trouver quoi**
@@ -435,6 +458,7 @@ python projections.py         # OPT-01 → data/processed/projections_semaine.cs
 | `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement, WAR par position (barres, médiane et bande), graphique et alertes |
 | `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
 | `projections.py` | projection des points de la semaine à venir et son test sur les semaines passées |
+| `regles_alignement.py` | règles d'alignement de la ligue (cases, FLEX, SUPER_FLEX) et positions admises de chaque joueur |
 | `demo_war.md` | texte d'une minute pour présenter le WAR en démo |
 | `graphiques/` | graphiques exportés en PNG |
 
