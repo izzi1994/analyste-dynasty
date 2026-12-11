@@ -1,5 +1,5 @@
 """Application Streamlit du WAR : classement, WAR par position, évolution semaine par semaine et alertes
-(WAR-05 à WAR-07, WAR-10 à WAR-12).
+(WAR-05 à WAR-07, WAR-10 à WAR-12), et page « Alignement optimal » (OPT-05).
 
 Utilisation :
     python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
@@ -41,6 +41,11 @@ Choix :
   semaine sur les joueurs des rosters de la ligue qui ont joué (agents libres exclus : avec eux, la médiane des TE
   tomberait sous le remplaçant, à −0,06, et ne décrirait plus un joueur utile). Les positions sont celles du filtre
   de la barre latérale.
+- Page « Alignement optimal » (OPT-05) : l'alignement actuel d'izzi dans Sleeper et celui de l'optimiseur
+  (optimiseur.calculer, OPT-03 et OPT-04), case par case, avec les points projetés. Les changements sont surlignés :
+  rouge = sort de l'alignement, vert = entre, bleu = reste titulaire mais change de case. Un titulaire actuel
+  exclu (bye, blessé) compte 0 point, comme dans optimiseur.py. Le calcul (API Sleeper, calendrier nflverse) est
+  gardé 5 minutes en cache ; le bouton « Actualiser » le relance.
 - Graphique : une semaine bye ou absent n'a pas de WAR ; la courbe est interrompue (trou), sans relier les semaines
   voisines. Le WAR cumulé garde sa valeur pendant l'absence mais n'est pas tracé ces semaines-là : la courbe reprend
   au niveau où elle s'était arrêtée. La survol donne le statut et les points de chaque semaine. La ligne 0 est le
@@ -56,6 +61,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from rapport import MOI
+from optimiseur import A_SURVEILLER, calculer, texte_plan
 from war import MIN_MATCHS_ECART, SORTIE as WAR_HEBDO, mesures_saison
 
 TOUTE_LA_LIGUE = "Toute la ligue"
@@ -394,8 +400,7 @@ def indicateurs(resume: pd.DataFrame, equipe_moi: str) -> None:
               help="Équipes classées par la somme du WAR total de leur roster actuel, positions filtrées.")
 
 
-def main():
-    st.set_page_config(page_title="WAR de la ligue", layout="wide")
+def page_war():
     st.title("WAR : victoires au-dessus du remplaçant")
 
     if not WAR_HEBDO.exists():
@@ -557,6 +562,137 @@ def main():
                 "en_cours": st.column_config.CheckboxColumn("En cours", help="Va jusqu'au dernier match joué"),
             },
         )
+
+
+@st.cache_data(ttl=300, show_spinner="Lecture du roster Sleeper et optimisation…")
+def optimisation() -> dict:
+    return calculer()
+
+
+COULEUR_CHANGEMENT = {"sort": "#fde0df", "entre": "#d9f2e3", "change de case": "#e3ecfa"}
+SYMBOLE = {"sort": "▼ sort", "entre": "▲ entre", "change de case": "↔ change de case", "": ""}
+
+
+def comparaison(r: dict) -> pd.DataFrame:
+    """Une ligne par case : titulaire actuel et titulaire recommandé, leurs points projetés et le changement."""
+    d = r["d"]
+    par_id = d.set_index("sleeper_id")
+    recommandes = d[d["case"] != ""].set_index("ordre")
+    case_actuelle = {pid: k for k, pid in enumerate(r["alignement_actuel"]) if pid}
+    lignes = []
+    for k, c in enumerate(r["cases"]):
+        pid = r["alignement_actuel"][k]
+        ligne = {"case": c["case"], "actuel": "(vide)", "pts_actuel": 0.0, "chg_actuel": "",
+                 "recommande": "(vide)", "pts_recommande": 0.0, "chg_recommande": ""}
+        if pid:
+            j = par_id.loc[pid]
+            alerte = " ⚠" if j["blessure"] in A_SURVEILLER else ""
+            ligne["actuel"] = f"{j['nom']}{alerte}" + (f" — {j['ecarte']}" if j["ecarte"] else "")
+            ligne["pts_actuel"] = 0.0 if j["ecarte"] else j["projection"]
+            if j["case"] == "":
+                ligne["chg_actuel"] = "sort"
+            elif j["ordre"] != k and r["cases"][j["ordre"]]["case"] != c["case"]:
+                ligne["chg_actuel"] = "change de case"
+        if k in recommandes.index:
+            j = recommandes.loc[k]
+            ligne["recommande"] = j["nom"] + (" ⚠" if j["blessure"] in A_SURVEILLER else "")
+            ligne["pts_recommande"] = j["projection"]
+            if j["sleeper_id"] not in case_actuelle:
+                ligne["chg_recommande"] = "entre"
+            elif r["cases"][case_actuelle[j["sleeper_id"]]]["case"] != c["case"]:
+                ligne["chg_recommande"] = "change de case"
+        lignes.append(ligne)
+    return pd.DataFrame(lignes)
+
+
+def page_alignement():
+    st.title(f"Alignement optimal d'{MOI}")
+    col_titre, col_bouton = st.columns([5, 1])
+    if col_bouton.button("Actualiser", help="Relit le roster Sleeper et relance l'optimiseur."):
+        optimisation.clear()
+    try:
+        r = optimisation()
+    except Exception as erreur:  # API Sleeper ou nflverse injoignable, fichier manquant
+        st.error(f"L'optimiseur n'a pas pu tourner : {erreur}. Lance `python projections.py`, ou réessaie.")
+        st.stop()
+    t = comparaison(r)
+    total_actuel, total_recommande = t["pts_actuel"].sum(), t["pts_recommande"].sum()
+    d = r["d"]
+    entrent = d[(d["case"] != "") & ~d["sleeper_id"].isin(r["alignement_actuel"])]
+    sortent = d[d["sleeper_id"].isin(r["alignement_actuel"]) & (d["case"] == "")]
+
+    col_titre.caption(
+        f"Semaine {r['semaine']} · roster lu le {r['maj_roster']:%d/%m à %H:%M} ({r['source']}) · statuts de "
+        f"blessure Sleeper du {r['maj_joueurs']:%d/%m à %H:%M} · projections (OPT-01) calculées le "
+        f"{r['maj_projections']:%d/%m à %H:%M} · équipes en bye : {', '.join(sorted(r['bye'])) or 'aucune'}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Gain projeté", f"{total_recommande - total_actuel:+.1f} pts")
+    c2.metric("Alignement actuel", f"{total_actuel:.1f} pts")
+    c3.metric("Alignement recommandé", f"{total_recommande:.1f} pts")
+    c4.metric("Changements", f"{len(entrent)} entrée{'s' if len(entrent) > 1 else ''}")
+    if len(entrent) or len(sortent):
+        st.markdown("**À faire dans Sleeper** : faire entrer "
+                    + ", ".join(f"**{n}** ({p:.1f})" for n, p in zip(entrent["nom"], entrent["projection"]))
+                    + " ; faire sortir "
+                    + ", ".join(f"**{n}**" + (f" ({e})" if e else f" ({p:.1f})")
+                                for n, p, e in zip(sortent["nom"], sortent["projection"], sortent["ecarte"])) + ".")
+    else:
+        st.success("L'alignement actuel est déjà l'alignement optimal.")
+
+    def couleurs(ligne):
+        fond_a = COULEUR_CHANGEMENT.get(ligne["chg_actuel"], "")
+        fond_r = COULEUR_CHANGEMENT.get(ligne["chg_recommande"], "")
+        return [""] + [f"background-color: {fond_a}" if fond_a else ""] * 3 \
+            + [f"background-color: {fond_r}" if fond_r else ""] * 3
+
+    vue = t.assign(chg_actuel=t["chg_actuel"].map(SYMBOLE), chg_recommande=t["chg_recommande"].map(SYMBOLE))
+    styles = vue.style.apply(lambda l: couleurs(t.loc[l.name]), axis=1)
+    st.subheader("Actuel dans Sleeper et recommandé, case par case")
+    st.dataframe(
+        styles, hide_index=True, width="stretch", height=35 * len(t) + 38,
+        column_order=["case", "actuel", "pts_actuel", "chg_actuel", "recommande", "pts_recommande",
+                      "chg_recommande"],
+        column_config={
+            "case": "Case",
+            "actuel": "Actuel (Sleeper)",
+            "pts_actuel": st.column_config.NumberColumn("Pts", format="%.1f", help="0 si le joueur est exclu"),
+            "chg_actuel": "",
+            "recommande": "Recommandé",
+            "pts_recommande": st.column_config.NumberColumn("Pts", format="%.1f"),
+            "chg_recommande": "",
+        },
+    )
+    st.caption("Rouge : sort de l'alignement · vert : entre · bleu : reste titulaire mais change de case · "
+               "⚠ : Questionable ou Doubtful. Points projetés d'OPT-01 (moyenne saison et forme récente), qui se "
+               "trompent de 5 à 7 points en moyenne : un écart de 1 ou 2 points reste un choix serré.")
+
+    douteux = d[(d["case"] != "") & d["blessure"].isin(A_SURVEILLER)].sort_values("ordre")
+    if len(douteux):
+        st.subheader("Joueurs incertains et remplaçants de secours")
+        for i, j in douteux.iterrows():
+            plan = r["plans"][i]
+            st.warning(f"**{j['nom']}** ({j['case']}, {j['blessure']}, {j['projection']:.1f} pts) : s'il ne joue "
+                       f"pas, {texte_plan(plan)}. Perte : {plan['perte']:+.1f} pt.", icon="⚠️")
+        st.caption("Chaque plan suppose un seul forfait. Un joueur est verrouillé au coup d'envoi de son match : un "
+                   "plan qui déplace un autre titulaire n'est possible que si son match n'a pas commencé.")
+
+    exclus = d[d["ecarte"] != ""].sort_values(["ecarte", "projection"], ascending=[True, False])
+    with st.expander(f"Joueurs exclus ({len(exclus)}) et banc disponible"):
+        st.dataframe(exclus[["nom", "equipe_nfl", "projection", "ecarte"]], hide_index=True, width="stretch",
+                     column_config={"nom": "Joueur", "equipe_nfl": "Équipe",
+                                    "projection": st.column_config.NumberColumn("Pts projetés", format="%.1f"),
+                                    "ecarte": "Raison"})
+        banc = d[(d["case"] == "") & (d["ecarte"] == "")].sort_values("projection", ascending=False)
+        st.dataframe(banc[["nom", "equipe_nfl", "projection", "blessure"]], hide_index=True, width="stretch",
+                     column_config={"nom": "Banc disponible", "equipe_nfl": "Équipe",
+                                    "projection": st.column_config.NumberColumn("Pts projetés", format="%.1f"),
+                                    "blessure": "Statut"})
+
+
+def main():
+    st.set_page_config(page_title="Analyste dynasty", layout="wide")
+    st.navigation([st.Page(page_war, title="WAR", default=True),
+                   st.Page(page_alignement, title="Alignement optimal", url_path="alignement")]).run()
 
 
 main()

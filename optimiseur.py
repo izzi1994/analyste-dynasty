@@ -15,6 +15,10 @@ Entrées :
   (injury_status). Le cache est retéléchargé s'il a plus de 24 h ; son âge est affiché ;
 - calendrier nflverse : équipes en bye la semaine projetée.
 
+À total égal, un titulaire actuel garde sa case (bonus RESTER, bien plus petit que le centième de point des
+projections) : sans ce départage, les joueurs admis dans plusieurs cases (WR en WR ou en FLEX…) étaient répartis au
+hasard, et l'optimiseur proposait des changements de case inutiles.
+
 Méthode : maximiser la somme des points projetés des 11 titulaires, chaque case recevant un joueur admis
 (positions_joueur) et chaque joueur au plus une case. C'est un problème d'affectation : il est résolu exactement par
 scipy.optimize.linear_sum_assignment (algorithme hongrois), pas par un remplissage glouton case par case. Le glouton
@@ -38,6 +42,7 @@ une case, elle reste vide.
 
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import nflreadpy as nfl
@@ -57,21 +62,27 @@ BLESSES = {"Out", "IR", "Sus", "PUP", "NA", "COV"}  # exclus d'office (suspendu,
 A_SURVEILLER = {"Questionable", "Doubtful"}  # alignables, avec avertissement et remplaçant de secours
 EQUIPES_SLEEPER_NFLVERSE = {"LAR": "LA"}  # codes d'équipe qui diffèrent entre Sleeper et nflverse
 INTERDIT = -1e9  # score d'un joueur dans une case qui ne l'admet pas
+RESTER = 1e-4  # bonus d'un titulaire actuel dans sa case : départage les ex æquo sans changer le total
 
 
-def roster_moi(hors_ligne: bool) -> dict:
-    """Joueurs, IR, taxi et titulaires actuels d'izzi : en direct (API Sleeper) ou depuis data/raw."""
+def roster_moi(hors_ligne: bool, cases: list[dict]) -> dict:
+    """Joueurs, IR, taxi et titulaires actuels d'izzi : en direct (API Sleeper) ou depuis data/raw.
+    alignement_actuel : sleeper_id du titulaire de chaque case, dans l'ordre des cases ("" si vide)."""
     rid = roster_id_moi()
     if not hors_ligne:
         roster = next(r for r in get_json(f"{API}/league/{LEAGUE_ID}/rosters") if r["roster_id"] == rid)
+        starters = list(roster.get("starters") or [])
+        actuel = [("" if p == "0" else p) for p in (starters + [""] * len(cases))[:len(cases)]]
         return {"source": "API Sleeper (en direct)", "joueurs": roster.get("players") or [],
                 "ir": set(roster.get("reserve") or []), "taxi": set(roster.get("taxi") or []),
-                "titulaires": [p for p in roster.get("starters") or [] if p != "0"]}
+                "titulaires": [p for p in actuel if p], "alignement_actuel": actuel}
     r = pd.read_csv(ROSTER_JOUEURS, dtype={"player_id": str})
     r = r[r["roster_id"] == rid]
+    par_case = {c: list(g["player_id"]) for c, g in r[r["statut"] == "titulaire"].groupby("poste_alignement")}
+    actuel = [par_case.get(c["case"], []).pop(0) if par_case.get(c["case"]) else "" for c in cases]
     return {"source": f"{ROSTER_JOUEURS} (hors ligne)", "joueurs": r["player_id"].tolist(),
             "ir": set(r.loc[r["statut"] == "ir", "player_id"]), "taxi": set(r.loc[r["statut"] == "taxi", "player_id"]),
-            "titulaires": r.loc[r["statut"] == "titulaire", "player_id"].tolist()}
+            "titulaires": [p for p in actuel if p], "alignement_actuel": actuel}
 
 
 def equipes_en_bye(semaine: int) -> set[str]:
@@ -114,11 +125,28 @@ def candidats(roster: dict, joueurs_sleeper: dict, projections: pd.DataFrame, by
 def optimiser(cases: list[dict], d: pd.DataFrame) -> pd.Series:
     """Case attribuée à chaque joueur alignable (index de d → indice de case), par affectation exacte."""
     alignables = d[d["ecarte"] == ""]
-    gains = np.array([[j["projection"] if set(j["positions"]) & set(c["positions"]) else INTERDIT
-                       for _, j in alignables.iterrows()] for c in cases]).reshape(len(cases), len(alignables))
+    case_actuelle = alignables["case_actuelle"] if "case_actuelle" in alignables else pd.Series("", alignables.index)
+    gains = np.array([[(j["projection"] + RESTER * (case_actuelle[i] == c["case"]))
+                       if set(j["positions"]) & set(c["positions"]) else INTERDIT
+                       for i, j in alignables.iterrows()] for c in cases]).reshape(len(cases), len(alignables))
     lignes, colonnes = linear_sum_assignment(gains, maximize=True)
     gardes = gains[lignes, colonnes] > INTERDIT / 2  # une case sans joueur admis disponible reste vide
     return pd.Series(lignes[gardes], index=alignables.index[colonnes[gardes]])
+
+
+def garder_places(affectation: pd.Series, cases: list[dict], d: pd.DataFrame, actuel: list[str]) -> pd.Series:
+    """Entre cases de même type (les 3 WRRB_FLEX…), redonne à chaque titulaire actuel sa place exacte : même
+    alignement, mais la comparaison case par case avec Sleeper reste lisible."""
+    place = {pid: k for k, pid in enumerate(actuel) if pid}
+    nouvelle = affectation.copy()
+    for code in {c["case"] for c in cases}:
+        indices = [k for k, c in enumerate(cases) if c["case"] == code]
+        joueurs = [i for i, k in affectation.items() if k in indices]
+        gardes = {i: place[d.loc[i, "sleeper_id"]] for i in joueurs if place.get(d.loc[i, "sleeper_id"]) in indices}
+        libres = iter(k for k in indices if k not in gardes.values())
+        for i in joueurs:
+            nouvelle[i] = gardes[i] if i in gardes else next(libres)
+    return nouvelle
 
 
 def secours(cases: list[dict], d: pd.DataFrame, titulaire_index) -> dict:
@@ -136,22 +164,55 @@ def secours(cases: list[dict], d: pd.DataFrame, titulaire_index) -> dict:
             "perte": d.loc[apres.index, "projection"].sum() - d.loc[avant.index, "projection"].sum()}
 
 
-def main():
-    hors_ligne = "--hors-ligne" in sys.argv
+def calculer(hors_ligne: bool = False) -> dict:
+    """Tout le calcul de l'optimiseur, pour ce script et pour la page « Alignement optimal » d'app_war.py.
+
+    Rend : semaine, cases, d (une ligne par joueur du roster, avec sa case recommandée), alignement_actuel
+    (sleeper_id par case), bye, plans de secours des titulaires incertains (index de d → plan), et les heures de mise
+    à jour (roster, base des joueurs Sleeper, projections).
+    """
     projections_csv = pd.read_csv(PROJECTIONS, dtype={"sleeper_id": str})
     semaine = int(projections_csv["semaine"].iloc[0])
     projections = projections_csv.dropna(subset=["sleeper_id"]).set_index("sleeper_id")["projection"]
-    regles = lire_regles()
-    cases = regles["cases"]
-    roster = roster_moi(hors_ligne)
+    cases = lire_regles()["cases"]
+    roster = roster_moi(hors_ligne, cases)
     bye = equipes_en_bye(semaine)
 
     joueurs_sleeper = charger_joueurs()  # retéléchargé si le cache a plus de 24 h
-    age_cache = (time.time() - CACHE_JOUEURS.stat().st_mtime) / 3600
     d = candidats(roster, joueurs_sleeper, projections, bye)
-    affectation = optimiser(cases, d)
+    case_de = {pid: cases[k]["case"] for k, pid in enumerate(roster["alignement_actuel"]) if pid}
+    d["case_actuelle"] = d["sleeper_id"].map(case_de).fillna("")
+    affectation = garder_places(optimiser(cases, d), cases, d, roster["alignement_actuel"])
     d["case"] = d.index.map(lambda i: cases[affectation[i]]["case"] if i in affectation.index else "")
     d["ordre"] = d.index.map(lambda i: affectation.get(i, len(cases)))
+    douteux = d[(d["case"] != "") & d["blessure"].isin(A_SURVEILLER)]
+    return {
+        "semaine": semaine, "cases": cases, "d": d, "bye": bye, "source": roster["source"],
+        "alignement_actuel": roster["alignement_actuel"],
+        "plans": {i: secours(cases, d, i) for i in douteux.index},
+        "maj_roster": datetime.now() if not hors_ligne else datetime.fromtimestamp(ROSTER_JOUEURS.stat().st_mtime),
+        "maj_joueurs": datetime.fromtimestamp(CACHE_JOUEURS.stat().st_mtime),
+        "maj_projections": datetime.fromtimestamp(PROJECTIONS.stat().st_mtime),
+    }
+
+
+def texte_plan(plan: dict) -> str:
+    """Plan de secours en une phrase : qui entre du banc, qui change de case."""
+    if plan["entrants"].empty:
+        relais = "aucun joueur du banc ne peut le remplacer"
+    else:
+        relais = "secours " + ", ".join(
+            f"{e['nom']} ({e['equipe_nfl']}, {e['projection']:.1f}"
+            + (f", lui aussi {e['blessure']}" if e["blessure"] in A_SURVEILLER else "") + ")"
+            for _, e in plan["entrants"].iterrows())
+    return relais + "".join(f" ; {n} passe de {a} à {b}" for n, a, b in plan["deplaces"])
+
+
+def main():
+    r = calculer(hors_ligne="--hors-ligne" in sys.argv)
+    semaine, cases, d, bye = r["semaine"], r["cases"], r["d"], r["bye"]
+    roster = {"source": r["source"]}
+    age_cache = (time.time() - CACHE_JOUEURS.stat().st_mtime) / 3600
 
     print(f"Optimiseur d'{MOI}, semaine {semaine} · roster : {roster['source']} · statuts de blessure Sleeper "
           f"mis à jour il y a {age_cache:.0f} h · équipes en bye : {', '.join(sorted(bye)) or 'aucune'}\n")
@@ -172,16 +233,8 @@ def main():
         print(f"\n⚠ {len(douteux)} titulaire(s) Questionable ou Doubtful : à vérifier avant leur match, avec un "
               "remplaçant de secours :")
         for i, t in douteux.iterrows():
-            plan = secours(cases, d, i)
-            if plan["entrants"].empty:
-                relais = "aucun joueur du banc ne peut le remplacer"
-            else:
-                relais = "secours " + ", ".join(
-                    f"{e['nom']} ({e['equipe_nfl']}, {e['projection']:.1f}"
-                    + (f", lui aussi {e['blessure']}" if e["blessure"] in A_SURVEILLER else "") + ")"
-                    for _, e in plan["entrants"].iterrows())
-            relais += "".join(f" ; {n} passe de {a} à {b}" for n, a, b in plan["deplaces"])
-            print(f"  {t['case']:<10} {t['nom']} ({t['blessure']}, {t['projection']:.1f}) → {relais} "
+            plan = r["plans"][i]
+            print(f"  {t['case']:<10} {t['nom']} ({t['blessure']}, {t['projection']:.1f}) → {texte_plan(plan)} "
                   f"[{plan['perte']:+.1f} pt]")
 
     banc = d[(d["case"] == "") & (d["ecarte"] == "")].sort_values("projection", ascending=False)
