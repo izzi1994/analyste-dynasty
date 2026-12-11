@@ -28,8 +28,8 @@ chiffres qu'on peut vérifier ?
 
 ## 2. L'approche
 
-Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19), chacune expliquée,
-validée, puis versionnée.
+Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, puis WAR-01 à
+WAR-03), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -53,6 +53,10 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     ▼
                                6. Aide à la décision : analyse d'échange, alertes de
                                   ballottage, calculateur d'échange (US-17 à US-19)
+                                                    │
+                                                    ▼
+                               7. WAR : victoires apportées par chaque joueur, semaine
+                                  par semaine, face au remplaçant (WAR-01 à WAR-03)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -102,6 +106,21 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    les 4 étapes de l'ajustement, les 3 raisons et une contre-offre ajoutable en un clic. La page refait en
    JavaScript exactement les calculs d'`analyse_echange.py`. Un test vérifie que les deux donnent les mêmes
    résultats sur 7 échanges.
+7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-03). Combien de victoires un joueur a-t-il
+   réellement apportées, comparé à ce qu'on aurait obtenu gratuitement à sa place ?
+   - `war_distributions.py` (WAR-01) : moyenne et écart-type des scores des 12 équipes, chaque semaine.
+   - `war_references.py` (WAR-02) : chaque semaine et pour chaque position, les points du **titulaire moyen**
+     (lus dans les alignements réels de la ligue) et du **remplaçant** (meilleur joueur non titulaire au rang
+     de remplacement d'US-11, agents libres compris).
+   - `war.py` (WAR-03) : pour chaque match joué, on place le joueur, puis le remplaçant, dans une équipe moyenne
+     à la place du titulaire moyen de sa position. Chaque score donne une probabilité de battre un adversaire
+     tiré au hasard dans la ligue : Φ((score − moyenne) / (écart-type × √2)). Le WAR de la semaine est la
+     différence entre les deux probabilités. Une semaine sans match (bye, blessure) compte 0, puisqu'on aurait
+     aligné le remplaçant.
+
+   Sur les semaines 1 à 13 de 2026, Jahmyr Gibbs mène la ligue avec 2,61 victoires. CeeDee Lamb, d'izzi, est
+   3ᵉ avec 2,02. Le **WAR par match** sépare le niveau du nombre de matchs : Brock Bowers n'est que 56ᵉ au total
+   (8 matchs), mais son WAR par match (0,095) est le 4ᵉ d'izzi, derrière Lamb, Golden et Jeanty.
 
 ## 3. Résultats clés
 
@@ -205,6 +224,13 @@ outil qui tient compte de la situation de l'équipe.
   une valeur mesurée.
 - **Calculateur d'échange** : la page contient les données du jour où elle a été générée. Il faut relancer
   `calculateur_echange.py` après chaque mise à jour des valeurs.
+- **WAR** :
+  - les scores d'équipe sont supposés suivre une loi normale, et l'équipe du joueur est une équipe
+    moyenne de la semaine ;
+  - l'équipe fantasy affichée est celle du roster actuel, pas celle de chaque semaine ;
+  - deux règles de la ligue (`st_ff`, `st_fum_rec`, équipes spéciales) ne sont pas calculables avec nflverse et
+    sont ignorées ;
+  - avec 1 ou 2 matchs, le WAR par match est trop instable pour conclure.
 
 **Prochaines étapes**
 1. Enrichir la projection avec le volume de jeu et les changements d'équipe, et faire varier l'effet de l'âge selon
@@ -264,6 +290,11 @@ python tests/test_calculateur_echange.py   # la page et le script donnent les m�
 python alertes_ballottage.py              # seuil de valeur par défaut (40) → alertes/alertes_AAAA-MM-JJ.md
 python alertes_ballottage.py --seuil 0    # tout voir, pour calibrer le seuil
 python alertes_ballottage.py --heures 24  # popularité sur les dernières 24 h
+
+# 8. WAR (victoires au-dessus du remplaçant), dans cet ordre
+python war_distributions.py   # WAR-01 → data/processed/distributions_semaines.csv, graphiques/18_*.png
+python war_references.py      # WAR-02 → data/processed/references_semaines.csv
+python war.py                 # WAR-03 → data/processed/war_hebdo.csv, affiche le top 15 et les joueurs d'izzi
 ```
 
 **Où trouver quoi**
@@ -280,6 +311,7 @@ python alertes_ballottage.py --heures 24  # popularité sur les dernières 24 h
 | `analyse_echange.py` | verdict sur une proposition d'échange (réglages en constantes en haut du fichier) |
 | `calculateur_echange.py` | calculateur d'échange en page HTML autonome |
 | `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
+| `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine |
 | `graphiques/` | graphiques exportés en PNG |
 
 ## Auteur
