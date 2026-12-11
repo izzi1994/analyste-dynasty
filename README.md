@@ -29,7 +29,7 @@ chiffres qu'on peut vérifier ?
 ## 2. L'approche
 
 Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, puis WAR-01 à
-WAR-04), chacune expliquée, validée, puis versionnée.
+WAR-05), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -56,7 +56,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     │
                                                     ▼
                                7. WAR : victoires apportées par chaque joueur, semaine
-                                  par semaine, face au remplaçant (WAR-01 à WAR-04)
+                                  par semaine, face au remplaçant (WAR-01 à WAR-05)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -106,7 +106,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    les 4 étapes de l'ajustement, les 3 raisons et une contre-offre ajoutable en un clic. La page refait en
    JavaScript exactement les calculs d'`analyse_echange.py`. Un test vérifie que les deux donnent les mêmes
    résultats sur 7 échanges.
-7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-04). Combien de victoires un joueur a-t-il
+7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-05). Combien de victoires un joueur a-t-il
    réellement apportées, comparé à ce qu'on aurait obtenu gratuitement à sa place ?
    - `war_distributions.py` (WAR-01) : moyenne et écart-type des scores des 12 équipes, chaque semaine.
    - `war_references.py` (WAR-02) : chaque semaine et pour chaque position, les points du **titulaire moyen**
@@ -128,6 +128,11 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    3ᵉ avec 2,02. Brock Bowers n'est que 56ᵉ au total (8 matchs, 4 absences), mais son WAR par match (0,095) est
    le 4ᵉ d'izzi, derrière Lamb, Golden et Jeanty. Le plus grand écart de la ligue est celui de Puka Nacua :
    0,83 victoire perdue en 5 absences (au moins 4 matchs joués pour être classé).
+
+   `app_war.py` (WAR-05) présente ces résultats dans une **application Streamlit**. La barre latérale filtre par
+   position, par équipe de la ligue (izzi par défaut, ou toute la ligue) et par nom. En haut de la page, trois
+   indicateurs : WAR total d'izzi (10,23), son meilleur joueur (CeeDee Lamb) et son rang parmi les 12 équipes
+   (3ᵉ). Dessous, un classement triable. Les mesures viennent de la même fonction que `war.py`.
 
 ## 3. Résultats clés
 
@@ -307,6 +312,7 @@ python war_distributions.py   # WAR-01 → data/processed/distributions_semaines
 python war_references.py      # WAR-02 → data/processed/references_semaines.csv
 python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv (statut joué / absent / bye),
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
+streamlit run app_war.py      # WAR-05 → application sur http://localhost:8501 (filtres, indicateurs, classement)
 ```
 
 **Où trouver quoi**
@@ -324,6 +330,7 @@ python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv 
 | `calculateur_echange.py` | calculateur d'échange en page HTML autonome |
 | `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
+| `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement triable |
 | `graphiques/` | graphiques exportés en PNG |
 
 ## Auteur
