@@ -29,7 +29,7 @@ chiffres qu'on peut vérifier ?
 ## 2. L'approche
 
 Le projet a été construit par petites étapes, une **user story** à la fois (US-01 à US-19, puis WAR-01 à
-WAR-05), chacune expliquée, validée, puis versionnée.
+WAR-09), chacune expliquée, validée, puis versionnée.
 
 ```
 Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'experts)
@@ -56,7 +56,7 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
                                                     │
                                                     ▼
                                7. WAR : victoires apportées par chaque joueur, semaine
-                                  par semaine, face au remplaçant (WAR-01 à WAR-05)
+                                  par semaine, face au remplaçant (WAR-01 à WAR-08)
 ```
 
 1. **Chaîne de données.** Les scripts `collecte.py` et `collecte_saison.py` récupèrent la ligue, les équipes, les
@@ -106,33 +106,9 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
    les 4 étapes de l'ajustement, les 3 raisons et une contre-offre ajoutable en un clic. La page refait en
    JavaScript exactement les calculs d'`analyse_echange.py`. Un test vérifie que les deux donnent les mêmes
    résultats sur 7 échanges.
-7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-05). Combien de victoires un joueur a-t-il
-   réellement apportées, comparé à ce qu'on aurait obtenu gratuitement à sa place ?
-   - `war_distributions.py` (WAR-01) : moyenne et écart-type des scores des 12 équipes, chaque semaine.
-   - `war_references.py` (WAR-02) : chaque semaine et pour chaque position, les points du **titulaire moyen**
-     (lus dans les alignements réels de la ligue) et du **remplaçant** (meilleur joueur non titulaire au rang
-     de remplacement d'US-11, agents libres compris).
-   - `war.py` (WAR-03) : pour chaque match joué, on place le joueur, puis le remplaçant, dans une équipe moyenne
-     à la place du titulaire moyen de sa position. Chaque score donne une probabilité de battre un adversaire
-     tiré au hasard dans la ligue : Φ((score − moyenne) / (écart-type × √2)). Le WAR de la semaine est la
-     différence entre les deux probabilités.
-   - Statut de chaque semaine (WAR-04), d'après le calendrier, les effectifs et les snaps nflverse : « bye » si
-     l'équipe NFL du joueur n'a pas de match, « absent » s'il n'apparaît ni dans les stats ni dans les snaps
-     (blessure, inactif, suspension), « joué » sinon. Le WAR n'est calculé que pour les semaines jouées ; il
-     reste vide, et non à zéro, en bye et en absence.
-   - Deux mesures par saison : le **WAR total**, contribution réelle à l'équipe, absences comprises, et le
-     **WAR par match joué**, niveau du joueur quand il est sur le terrain. Leur **écart**, WAR par match ×
-     absences, donne les victoires perdues à cause des absences.
-
-   Sur les semaines 1 à 13 de 2026, Jahmyr Gibbs mène la ligue avec 2,61 victoires. CeeDee Lamb, d'izzi, est
-   3ᵉ avec 2,02. Brock Bowers n'est que 56ᵉ au total (8 matchs, 4 absences), mais son WAR par match (0,095) est
-   le 4ᵉ d'izzi, derrière Lamb, Golden et Jeanty. Le plus grand écart de la ligue est celui de Puka Nacua :
-   0,83 victoire perdue en 5 absences (au moins 4 matchs joués pour être classé).
-
-   `app_war.py` (WAR-05) présente ces résultats dans une **application Streamlit**. La barre latérale filtre par
-   position, par équipe de la ligue (izzi par défaut, ou toute la ligue) et par nom. En haut de la page, trois
-   indicateurs : WAR total d'izzi (10,23), son meilleur joueur (CeeDee Lamb) et son rang parmi les 12 équipes
-   (3ᵉ). Dessous, un classement triable. Les mesures viennent de la même fonction que `war.py`.
+7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-08). Combien de victoires un joueur a-t-il
+   réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
+   l'application et les résultats sont détaillés dans la section 4.
 
 ## 3. Résultats clés
 
@@ -186,7 +162,79 @@ valeurs sont proches (369 contre 388), mais pour un contender, perdre Lamb, son 
 3,3 points par semaine à l'alignement. Le rapport ne comparait que les valeurs : cet écart montre l'intérêt d'un
 outil qui tient compte de la situation de l'équipe.
 
-## 4. Décisions et leçons
+## 4. Le WAR : combien de victoires vaut un joueur ?
+
+Le score de valeur d'US-11 regarde l'avenir, en points par match. Le WAR (*wins above replacement*) regarde la saison
+en cours, et en **victoires** : combien de matchs un joueur a-t-il fait gagner, par rapport au remplaçant qu'on aurait
+aligné à sa place ? Une victoire est l'unité qui compte vraiment au classement.
+
+### La méthode, en quatre étapes
+
+1. **La difficulté de la semaine** (`war_distributions.py`, WAR-01) : moyenne et écart-type des scores des 12
+   équipes. Une semaine où tout le monde marque beaucoup rend chaque point moins décisif.
+2. **Les deux références** (`war_references.py`, WAR-02), chaque semaine et pour chaque position :
+   - le **titulaire moyen**, lu dans les alignements réels de la ligue ;
+   - le **remplaçant** : le meilleur joueur non titulaire au rang de remplacement d'US-11, agents libres compris.
+3. **Le calcul** (`war.py`, WAR-03). On place le joueur, puis le remplaçant, dans une équipe moyenne à la place du
+   titulaire moyen. Chaque score donne une probabilité de battre un adversaire tiré au hasard dans la ligue :
+   Φ((score − moyenne) / (écart-type × √2)). Le WAR de la semaine est la différence entre les deux probabilités.
+4. **Le statut de chaque semaine** (WAR-04), d'après le calendrier, les effectifs et les snaps nflverse :
+   - « bye » si l'équipe NFL du joueur ne joue pas ;
+   - « absent » s'il n'apparaît ni dans les stats ni dans les snaps (blessure, inactif, suspension) ;
+   - « joué » sinon.
+
+   Le WAR n'est calculé que pour les semaines jouées ; il reste vide, et non à zéro, en bye et en absence. On en
+   tire deux mesures saison :
+   - le **WAR total**, contribution réelle à l'équipe, absences comprises ;
+   - le **WAR par match joué**, niveau du joueur quand il est sur le terrain.
+
+   Leur écart (WAR par match × absences) donne les victoires perdues à cause des absences.
+
+### L'application
+
+`app_war.py` (Streamlit, WAR-05 à WAR-07) met ces résultats à portée de clic :
+- **filtres** : positions, équipe de la ligue (izzi par défaut, ou toute la ligue) et recherche par nom ;
+- **trois indicateurs** : WAR total d'izzi, son meilleur joueur et son rang parmi les 12 équipes ;
+- **un classement triable** : WAR total, WAR par match joué et matchs joués ;
+- **le graphique du WAR hebdomadaire et cumulé** de plusieurs joueurs, avec un trou dans la courbe pour chaque bye
+  ou absence ;
+- **des alertes**, surlignées sur le graphique et listées dans un tableau, avec des seuils réglables :
+  - **zone morte** : la moyenne mobile du WAR reste sous le niveau du remplaçant pendant au moins 3 matchs ;
+  - **chute** : la moyenne mobile tombe d'au moins 0,10 victoire par match sous la moyenne des matchs précédents
+    du joueur.
+
+### Ce que le WAR révèle (semaines 1 à 13 de 2026)
+
+- **Jahmyr Gibbs mène la ligue avec 2,61 victoires.** CeeDee Lamb, d'izzi, est 3ᵉ avec 2,02, sans avoir manqué
+  un seul match.
+- **izzi totalise 10,23 victoires au-dessus du remplaçant, 3ᵉ total de la ligue.** Mais l'équipe n'est que 8ᵉ sur
+  12 au poste de RB.
+- **Le WAR total et le WAR par match racontent deux histoires.** Brock Bowers n'est que 56ᵉ au total (8 matchs,
+  4 absences), mais 4ᵉ d'izzi par match. Puka Nacua a perdu 0,83 victoire en 5 absences, le plus grand écart de la
+  ligue.
+- **Les alertes signalent 4 zones mortes en cours chez izzi** : Klare, Tucker, Lloyd et Warren. Ce sont les
+  premiers joueurs à remettre en question avant le prochain ballottage. Lamb et Jeanty ont chacun connu une chute,
+  terminée depuis.
+
+### WAR et valeur dynasty : deux mesures qui s'accordent, sauf pour l'âge et les blessures
+
+`war_vs_valeur.ipynb` (WAR-08) compare le WAR de la saison au score de valeur d'US-11.
+
+![WAR de la saison 2026 et valeur dynasty US-11](graphiques/19_war_vs_valeur.png)
+
+- **Les deux mesures s'accordent nettement.** La corrélation de rang (Spearman) vaut **0,79** sur les 322 joueurs
+  des rosters qui ont joué. La valeur finale s'accorde mieux avec le WAR que notre modèle seul (0,76) ou le marché
+  seul (0,71).
+- **Les plus gros écarts forment deux familles :**
+  - **l'âge** : Kirk Cousins (35ᵉ au WAR, 137ᵉ en valeur), Derrick Henry et Tony Pollard. Ils gagnent des matchs
+    maintenant, mais US-11 ne leur voit presque plus d'années productives. Ce sont des cibles bon marché pour une
+    équipe qui joue le titre ;
+  - **les blessures** : Jaxson Dart (128ᵉ au WAR, 27ᵉ en valeur) et De'Von Achane. Ils n'ont joué que 2 et 3 matchs,
+    alors qu'US-11 s'appuie sur leur saison 2025 complète.
+- **Chez izzi, Justin Herbert a le plus gros écart** : 56ᵉ en valeur, grâce au marché (32ᵉ), mais 123ᵉ au WAR. Il
+  vaudrait mieux l'échanger pendant que le marché le cote encore haut.
+
+## 5. Décisions et leçons
 
 - **Toujours comparer à une base naïve.** Un modèle n'a d'intérêt que s'il bat la règle la plus simple. Le test se
   fait **dans l'ordre du temps** (on apprend sur 2023-2024, on teste sur 2025) : un tirage au hasard aurait laissé le
@@ -211,7 +259,7 @@ outil qui tient compte de la situation de l'équipe.
 - **Des étapes courtes et validées.** Chaque user story est expliquée avant d'être codée, validée par le responsable,
   puis versionnée. Chaque correction du modèle est montrée en « avant / après » avant d'être appliquée.
 
-## 5. Limites et prochaines étapes
+## 6. Limites et prochaines étapes
 
 **Limites connues**
 - **Projection** :
@@ -246,7 +294,11 @@ outil qui tient compte de la situation de l'équipe.
   - un joueur présent seulement dans les snaps (équipes spéciales, blocage) compte comme ayant joué, avec
     0 point : son WAR baisse (Max Klare, −0,58) ;
   - les effectifs nflverse n'ont pas de ligne en semaine de bye : l'équipe est reprise de la semaine précédente.
-    Un joueur sans équipe NFL cette semaine-là est compté « absent ».
+    Un joueur sans équipe NFL cette semaine-là est compté « absent » ;
+  - les seuils des alertes (moyenne mobile sur 3 matchs, zone morte dès 3 matchs, chute dès 0,10) sont des choix
+    raisonnés, pas des valeurs mesurées ;
+  - la comparaison avec US-11 se fait en rangs, et seulement pour les joueurs à valeur positive : la valeur
+    s'arrête à 0, ce qui met près de la moitié des joueurs ex æquo.
 
 **Prochaines étapes**
 1. Enrichir la projection avec le volume de jeu et les changements d'équipe, et faire varier l'effet de l'âge selon
@@ -257,7 +309,7 @@ outil qui tient compte de la situation de l'équipe.
    sont les informations qui manquaient à l'IA.
 4. Mesurer après coup si les échanges recommandés ont réellement amélioré l'équipe.
 
-## 6. Comment l'exécuter
+## 7. Comment l'exécuter
 
 **Prérequis** : Python 3.12, une connexion Internet (API Sleeper et nflverse) et Google Chrome pour l'export
 des images. L'identifiant de la ligue est dans `collecte.py` (`LEAGUE_ID`).
@@ -312,7 +364,8 @@ python war_distributions.py   # WAR-01 → data/processed/distributions_semaines
 python war_references.py      # WAR-02 → data/processed/references_semaines.csv
 python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv (statut joué / absent / bye),
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
-streamlit run app_war.py      # WAR-05 → application sur http://localhost:8501 (filtres, indicateurs, classement)
+streamlit run app_war.py      # WAR-05 à WAR-07 → application sur http://localhost:8501
+jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
 ```
 
 **Où trouver quoi**
@@ -330,7 +383,9 @@ streamlit run app_war.py      # WAR-05 → application sur http://localhost:8501
 | `calculateur_echange.py` | calculateur d'échange en page HTML autonome |
 | `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
-| `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement triable |
+| `app_war.py` | application Streamlit du WAR : filtres, indicateurs d'izzi, classement, graphique et alertes |
+| `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
+| `demo_war.md` | texte d'une minute pour présenter le WAR en démo |
 | `graphiques/` | graphiques exportés en PNG |
 
 ## Auteur
