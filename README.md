@@ -312,8 +312,8 @@ QB laissée vide par Faufileux.
 recevant un joueur admis et chaque joueur au plus une case. C'est un problème d'affectation, résolu exactement
 (algorithme hongrois de `scipy`) : un remplissage case par case peut se tromper avec les FLEX et la SUPER_FLEX.
 Le roster est lu en direct sur Sleeper. Sont exclus avant l'optimisation, et listés avec leur raison, les joueurs
-dont l'équipe est en bye (calendrier nflverse), les blessés Out, IR ou suspendus (champ `injury_status` de la base
-Sleeper, retéléchargée si elle a plus de 24 h), et ceux en IR ou dans le taxi du roster. Les Questionable et
+dont l'équipe est en bye (calendrier nflverse), les blessés Out, IR, suspendus, PUP, non disponibles ou en protocole
+Covid (champ `injury_status` de la base Sleeper, retéléchargée si elle a plus de 24 h), et ceux en IR ou dans le taxi du roster. Les Questionable et
 Doubtful restent alignables, avec un avertissement et un plan de secours : l'optimisation est relancée sans eux, et
 le plan dit qui entre du banc et quel titulaire change de case. Un simple échange dans la même case ne suffit pas :
 sans WR disponible sur le banc, le secours d'un WR passe par Malik Nabers, qui glisse de la FLEX en WR, Tyler Warren

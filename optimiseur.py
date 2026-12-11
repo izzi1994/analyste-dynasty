@@ -23,7 +23,8 @@ le QB 2 y aurait rapporté plus.
 
 Joueurs exclus avant l'optimisation (liste affichée, avec la raison) :
 - en bye : leur équipe NFL n'a pas de match la semaine projetée (calendrier nflverse) ;
-- blessés : injury_status Sleeper Out, IR ou Sus (suspendu) ;
+- blessés : injury_status Sleeper Out, IR, Sus (suspendu), PUP (physiquement inapte), NA (non disponible) ou
+  COV (protocole Covid) ;
 - en IR ou dans le taxi squad du roster : Sleeper ne permet pas de les aligner.
 Les autres statuts restent alignables avec leur projection entière. Questionable et Doubtful sont signalés par un
 avertissement, et chaque titulaire ainsi signalé reçoit un plan de secours : on relance l'optimisation sans lui.
@@ -52,7 +53,7 @@ from war_distributions import roster_id_moi
 
 PROJECTIONS = Path("data/processed/projections_semaine.csv")
 SORTIE = Path(f"data/processed/alignement_{MOI}.csv")
-BLESSES = {"Out", "IR", "Sus"}  # exclus d'office (Sus = suspendu)
+BLESSES = {"Out", "IR", "Sus", "PUP", "NA", "COV"}  # exclus d'office (suspendu, PUP, non disponible, Covid)
 A_SURVEILLER = {"Questionable", "Doubtful"}  # alignables, avec avertissement et remplaçant de secours
 EQUIPES_SLEEPER_NFLVERSE = {"LAR": "LA"}  # codes d'équipe qui diffèrent entre Sleeper et nflverse
 INTERDIT = -1e9  # score d'un joueur dans une case qui ne l'admet pas
