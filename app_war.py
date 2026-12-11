@@ -1,5 +1,5 @@
 """Application Streamlit du WAR : classement, WAR par position, évolution semaine par semaine et alertes
-(WAR-05 à WAR-07, WAR-10).
+(WAR-05 à WAR-07, WAR-10, WAR-11).
 
 Utilisation :
     python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
@@ -9,8 +9,9 @@ Barre latérale : positions (choix multiple), équipe de la ligue (izzi par déf
 recherche par nom.
 Page principale : 3 indicateurs pour izzi (WAR total, meilleur joueur, rang parmi les équipes de la ligue), puis le
 classement, triable en cliquant sur l'en-tête d'une colonne, le WAR total de tous les joueurs de la ligue à une
-position, en barres du plus grand au plus petit (joueurs d'izzi en bleu ; WAR total ou WAR par match joué), et
-enfin le graphique du WAR hebdomadaire et cumulé
+position, en barres du plus grand au plus petit (joueurs d'izzi en bleu ; WAR total ou WAR par match joué), le
+WAR hebdomadaire de chaque position (médiane et bande 25e-75e percentile, joueurs d'izzi superposés, en un seul
+graphique ou un petit graphique par position), et enfin le graphique du WAR hebdomadaire et cumulé
 des joueurs choisis (les 3 premiers du classement par défaut), avec les alertes surlignées, et le tableau des
 alertes des joueurs du classement.
 
@@ -30,6 +31,10 @@ Choix :
   d'équipe ni la recherche, qui ne servent qu'au classement.
 - Rang d'izzi : les équipes de la ligue classées par la somme du WAR total des joueurs de leur roster actuel ; les
   agents libres n'en font pas partie.
+- WAR hebdomadaire par position (WAR-11) : la médiane et la bande du 25e au 75e percentile sont calculées chaque
+  semaine sur les joueurs des rosters de la ligue qui ont joué (agents libres exclus : avec eux, la médiane des TE
+  tomberait sous le remplaçant, à −0,06, et ne décrirait plus un joueur utile). Les positions sont celles du filtre
+  de la barre latérale.
 - Graphique : une semaine bye ou absent n'a pas de WAR ; la courbe est interrompue (trou), sans relier les semaines
   voisines. Le WAR cumulé garde sa valeur pendant l'absence mais n'est pas tracé ces semaines-là : la courbe reprend
   au niveau où elle s'était arrêtée. La survol donne le statut et les points de chaque semaine. La ligne 0 est le
@@ -53,6 +58,7 @@ AGENTS_LIBRES = "agent libre"
 COULEURS = ["#2a6fdb", "#e8743b", "#19a979", "#d64550", "#8e6bd6", "#b8860b", "#13a4b4", "#c45ab3"]
 MAX_JOUEURS = len(COULEURS)
 BLEU_MOI, GRIS_AUTRES = "#257de0", "#b4b4b4"  # mêmes couleurs que les graphiques des notebooks
+COULEUR_POSITION = {"QB": "#257de0", "RB": "#f47230", "WR": "#00b894", "TE": "#f2a600"}  # comme les notebooks
 NOMS_MAX = 40  # au-delà, les noms sous les barres deviennent illisibles
 MESURES = {"war_total": "WAR total (victoires)", "war_par_match": "WAR par match joué (victoires par match)"}
 # Surlignage des alertes : bandes larges et transparentes, couleurs hors de la palette des joueurs.
@@ -152,6 +158,100 @@ def graphique_position(resume: pd.DataFrame, position: str, nombre: int, equipe_
     # Noms inclinés sous les barres : il leur faut une marge basse plus grande.
     fig.update_layout(height=520 if noms_lisibles else 460, bargap=0.15, showlegend=False,
                       margin={"t": 20, "b": 150 if noms_lisibles else 40})
+    return fig
+
+
+def rgba(couleur: str, opacite: float) -> str:
+    """#rrggbb → rgba(r, g, b, opacite), pour les bandes transparentes."""
+    r, g, b = (int(couleur[i:i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r}, {g}, {b}, {opacite})"
+
+
+def quartiles_position(hebdo: pd.DataFrame) -> pd.DataFrame:
+    """25e percentile, médiane et 75e percentile du WAR de chaque (position, semaine), sur les joueurs des rosters
+    qui ont joué."""
+    joues = hebdo[(hebdo["statut"] == "joué") & (hebdo["equipe_fantasy"] != AGENTS_LIBRES)]
+    q = joues.groupby(["position", "semaine"])["war"].quantile([0.25, 0.5, 0.75]).unstack()
+    q.columns = ["p25", "mediane", "p75"]
+    return q.join(joues.groupby(["position", "semaine"]).size().rename("joueurs")).reset_index()
+
+
+def graphique_bandes(hebdo: pd.DataFrame, positions: list[str], joueurs_moi: list[str],
+                     petits_multiples: bool) -> go.Figure:
+    """WAR hebdomadaire par position : médiane (tirets) et bande 25e-75e percentile des joueurs des rosters, joueurs
+    d'izzi superposés en lignes pleines (trous en bye et en absence).
+
+    Un seul graphique : bandes et joueurs aux couleurs de leur position. Petits multiples : un graphique par
+    position (2 colonnes, mêmes axes), bande grise et joueurs d'izzi chacun dans sa couleur, pour les distinguer.
+    """
+    quartiles = quartiles_position(hebdo)
+    semaines = sorted(hebdo["semaine"].unique())
+    if petits_multiples:
+        lignes = (len(positions) + 1) // 2
+        fig = make_subplots(rows=lignes, cols=2, shared_xaxes=True, shared_yaxes=True, vertical_spacing=0.12,
+                            horizontal_spacing=0.05, subplot_titles=[f"<b>{p}</b>" for p in positions])
+        case = {p: (i // 2 + 1, i % 2 + 1) for i, p in enumerate(positions)}
+    else:
+        fig = go.Figure()
+        case = {p: (None, None) for p in positions}
+    joueurs = hebdo[hebdo["nom"].isin(joueurs_moi)]
+    for position in positions:
+        ligne, colonne = case[position]
+        q = quartiles[quartiles["position"] == position].set_index("semaine").reindex(semaines)
+        teinte = "#9a9a9a" if petits_multiples else COULEUR_POSITION[position]
+        groupe = f"bande {position}"
+        fig.add_trace(go.Scatter(x=semaines, y=q["p75"], mode="lines", line={"width": 0}, legendgroup=groupe,
+                                 showlegend=False, hoverinfo="skip"), row=ligne, col=colonne)
+        fig.add_trace(go.Scatter(
+            x=semaines, y=q["p25"], mode="lines", line={"width": 0}, fill="tonexty",
+            fillcolor=rgba(teinte, 0.22), legendgroup=groupe, hoverinfo="skip",
+            name=f"{position} : 25e-75e percentile" if not petits_multiples else "25e-75e percentile",
+            showlegend=not petits_multiples or position == positions[0]), row=ligne, col=colonne)
+        fig.add_trace(go.Scatter(
+            x=semaines, y=q["mediane"], mode="lines", line={"color": teinte, "width": 2, "dash": "dash"},
+            legendgroup=groupe, name=f"{position} : médiane" if not petits_multiples else "médiane",
+            showlegend=not petits_multiples or position == positions[0],
+            customdata=q[["p25", "p75", "joueurs"]],
+            hovertemplate=f"<b>{position}</b> · semaine %{{x}}<br>médiane %{{y:.3f}}<br>"
+                          "25e-75e : %{customdata[0]:.3f} à %{customdata[1]:.3f}<br>"
+                          "%{customdata[2]} joueurs des rosters<extra></extra>"), row=ligne, col=colonne)
+        a_tracer = joueurs[joueurs["position"] == position].groupby("nom")["war"].sum().sort_values(ascending=False)
+        for i, nom in enumerate(a_tracer.index):
+            d = joueurs[joueurs["nom"] == nom].set_index("semaine").reindex(semaines)
+            couleur = COULEURS[i % len(COULEURS)] if petits_multiples else COULEUR_POSITION[position]
+            fig.add_trace(go.Scatter(
+                x=semaines, y=d["war"], mode="lines+markers", connectgaps=False, name=nom,
+                line={"color": couleur, "width": 2}, marker={"size": 5}, showlegend=False,
+                customdata=d["statut"].fillna("—"),
+                hovertemplate=f"<b>{nom}</b> ({position})<br>semaine %{{x}} · %{{customdata}}"
+                              "<br>WAR %{y:.3f}<extra></extra>"), row=ligne, col=colonne)
+            # Nom écrit au bout de la ligne (dernière semaine jouée), à la place d'une légende.
+            derniere = d["war"].last_valid_index()
+            if derniere is not None:
+                fig.add_trace(go.Scatter(
+                    x=[derniere], y=[d.at[derniere, "war"]], mode="text", text=[f"  {nom.split()[-1]}"],
+                    textposition="middle right", textfont={"color": couleur, "size": 11}, showlegend=False,
+                    hoverinfo="skip"), row=ligne, col=colonne)
+    # Étendue verticale fixée par les données : les étiquettes de texte faussent le calcul automatique de Plotly.
+    valeurs = pd.concat([quartiles.loc[quartiles["position"].isin(positions), ["p25", "p75"]].stack(),
+                         joueurs.loc[joueurs["position"].isin(positions), "war"].dropna()])
+    marge = 0.05 * (valeurs.max() - valeurs.min()) if len(valeurs) else 0.05
+    etendue_y = [valeurs.min() - marge, valeurs.max() + marge] if len(valeurs) else None
+    fig.update_yaxes(range=etendue_y)
+    if petits_multiples:
+        for position, (ligne, colonne) in case.items():
+            fig.add_hline(y=0, line={"color": "#888", "width": 1, "dash": "dot"}, row=ligne, col=colonne)
+        fig.update_xaxes(tickvals=semaines, range=[0.5, semaines[-1] + 2])  # place pour les noms à droite
+        fig.update_xaxes(title_text="Semaine", row=lignes)
+        fig.update_yaxes(title_text="WAR", col=1)
+        fig.update_layout(height=330 * lignes + 80, legend={"orientation": "h", "yanchor": "bottom", "y": 1.04,
+                                                             "x": 0, "font": {"size": 11}})
+    else:
+        fig.add_hline(y=0, line={"color": "#888", "width": 1, "dash": "dot"})
+        fig.update_xaxes(tickvals=semaines, title_text="Semaine", range=[0.5, semaines[-1] + 1.6])
+        fig.update_yaxes(title_text="WAR de la semaine (victoires)", zeroline=False)
+        fig.update_layout(height=520, legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0})
+    fig.update_layout(hovermode="closest", margin={"t": 90, "b": 40})
     return fig
 
 
@@ -297,6 +397,25 @@ def main():
                + (f"WAR par match : joueurs avec au moins {MIN_MATCHS_ECART} matchs joués seulement. "
                   if mesure == "war_par_match" else "")
                + f"Les noms s'affichent sous les barres à {NOMS_MAX} joueurs ou moins.")
+
+    st.subheader("WAR hebdomadaire par position : médiane et joueurs d'izzi")
+    tous_moi = (resume[(resume["equipe_fantasy"] == equipe_moi) & resume["position"].isin(positions)]
+                .sort_values("war_total", ascending=False)["nom"].tolist())
+    col_joueurs, col_mode = st.columns([4, 1])
+    # Par défaut, les 2 meilleurs joueurs d'izzi de chaque position (WAR total) : au-delà, les lignes s'emmêlent.
+    defaut_moi = (resume[resume["nom"].isin(tous_moi)].sort_values("war_total", ascending=False)
+                  .groupby("position").head(2)["nom"].tolist())
+    joueurs_moi = col_joueurs.multiselect(f"Joueurs d'{MOI} superposés", tous_moi, default=defaut_moi,
+                                          key=f"joueurs_moi_{'-'.join(positions)}",
+                                          help="Par défaut, les 2 meilleurs de chaque position au WAR total.")
+    petits_multiples = col_mode.toggle("Un graphique par position", value=False)
+    if positions:
+        st.plotly_chart(graphique_bandes(hebdo, positions, joueurs_moi, petits_multiples), width="stretch")
+        st.caption("Tirets = médiane des joueurs des rosters de la ligue qui ont joué la semaine ; bande = du 25e au "
+                   f"75e percentile. Lignes pleines = joueurs d'{MOI}, interrompues en bye et en absence. "
+                   "Positions : celles du filtre de la barre latérale.")
+    else:
+        st.info("Choisis au moins une position dans la barre latérale.")
 
     st.subheader("WAR semaine par semaine")
     tous = resume.sort_values("war_total", ascending=False)["nom"].tolist()
