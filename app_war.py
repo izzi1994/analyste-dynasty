@@ -1,4 +1,5 @@
-"""Application Streamlit du WAR : classement, évolution semaine par semaine et alertes (WAR-05 à WAR-07).
+"""Application Streamlit du WAR : classement, WAR par position, évolution semaine par semaine et alertes
+(WAR-05 à WAR-07, WAR-10).
 
 Utilisation :
     python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
@@ -7,7 +8,8 @@ Utilisation :
 Barre latérale : positions (choix multiple), équipe de la ligue (izzi par défaut, ou « Toute la ligue ») et
 recherche par nom.
 Page principale : 3 indicateurs pour izzi (WAR total, meilleur joueur, rang parmi les équipes de la ligue), puis le
-classement, triable en cliquant sur l'en-tête d'une colonne, et enfin le graphique du WAR hebdomadaire et cumulé
+classement, triable en cliquant sur l'en-tête d'une colonne, le WAR total de tous les joueurs de la ligue à une
+position, en barres du plus grand au plus petit (joueurs d'izzi en bleu), et enfin le graphique du WAR hebdomadaire et cumulé
 des joueurs choisis (les 3 premiers du classement par défaut), avec les alertes surlignées, et le tableau des
 alertes des joueurs du classement.
 
@@ -49,6 +51,8 @@ AGENTS_LIBRES = "agent libre"
 # Palette catégorielle distincte et lisible en clair comme en sombre (8 joueurs au plus à la fois).
 COULEURS = ["#2a6fdb", "#e8743b", "#19a979", "#d64550", "#8e6bd6", "#b8860b", "#13a4b4", "#c45ab3"]
 MAX_JOUEURS = len(COULEURS)
+BLEU_MOI, GRIS_AUTRES = "#257de0", "#b4b4b4"  # mêmes couleurs que les graphiques des notebooks
+NOMS_MAX = 40  # au-delà, les noms sous les barres deviennent illisibles
 # Surlignage des alertes : bandes larges et transparentes, couleurs hors de la palette des joueurs.
 BANDES = {"zone morte": "rgba(110, 110, 110, 0.30)", "chute": "rgba(240, 175, 30, 0.45)"}
 # Réglages par défaut des alertes, ajustables dans la barre latérale.
@@ -106,6 +110,36 @@ def detecter_alertes(hebdo: pd.DataFrame, fenetre: int, duree_min: int, seuil_zo
                 "en_cours"]
     alertes = pd.DataFrame(alertes, columns=colonnes)
     return alertes, pd.concat(moyennes, ignore_index=True)
+
+
+def graphique_position(resume: pd.DataFrame, position: str, nombre: int, equipe_moi: str) -> go.Figure:
+    """WAR total des `nombre` meilleurs joueurs de la ligue à une position, en barres décroissantes.
+
+    Tous les joueurs de la position, quelle que soit leur équipe fantasy (agents libres compris) ; ceux d'izzi en
+    bleu. Les noms ne sont écrits sous les barres que s'ils restent lisibles (NOMS_MAX barres au plus) ; sinon, le
+    survol donne le nom de chaque barre.
+    """
+    d = (resume[resume["position"] == position].sort_values("war_total", ascending=False).head(nombre)
+         .reset_index(drop=True))
+    d["rang"] = d.index + 1
+    chez_moi = d["equipe_fantasy"] == equipe_moi
+    fig = go.Figure(go.Bar(
+        x=d["nom"], y=d["war_total"],
+        marker={"color": [BLEU_MOI if m else GRIS_AUTRES for m in chez_moi]},
+        customdata=d[["rang", "equipe_fantasy", "matchs", "war_par_match"]],
+        hovertemplate="<b>%{x}</b> · %{customdata[0]}ᵉ<br>%{customdata[1]}<br>WAR %{y:.2f} en %{customdata[2]} "
+                      "matchs (%{customdata[3]:.3f} par match)<extra></extra>",
+    ))
+    fig.add_hline(y=0, line={"color": "#888", "width": 1, "dash": "dot"})
+    noms_lisibles = len(d) <= NOMS_MAX
+    fig.update_xaxes(categoryorder="array", categoryarray=d["nom"], showticklabels=noms_lisibles,
+                     tickangle=-45, title_text=None if noms_lisibles else
+                     f"{len(d)} joueurs, du plus grand WAR au plus petit (survoler une barre pour son nom)")
+    fig.update_yaxes(title_text="WAR total (victoires)", zeroline=False)
+    # Noms inclinés sous les barres : il leur faut une marge basse plus grande.
+    fig.update_layout(height=520 if noms_lisibles else 460, bargap=0.15, showlegend=False,
+                      margin={"t": 20, "b": 150 if noms_lisibles else 40})
+    return fig
 
 
 def graphique_war(hebdo: pd.DataFrame, joueurs: list[str], alertes: pd.DataFrame | None = None,
@@ -236,6 +270,16 @@ def main():
             "matchs": st.column_config.NumberColumn("Matchs joués"),
         },
     )
+
+    st.subheader("WAR par position")
+    col_position, col_nombre = st.columns([2, 3])
+    position = col_position.radio("Position", ["QB", "RB", "WR", "TE"], horizontal=True, key="position_barres")
+    nb_position = int((resume["position"] == position).sum())
+    nombre = col_nombre.slider("Joueurs affichés (les meilleurs d'abord)", 10, nb_position, nb_position,
+                               key=f"nombre_{position}")
+    st.plotly_chart(graphique_position(resume, position, nombre, equipe_moi), width="stretch")
+    st.caption(f"Tous les joueurs de la ligue à ce poste, agents libres compris ; ceux d'{MOI} en bleu. "
+               f"Les noms s'affichent sous les barres à {NOMS_MAX} joueurs ou moins.")
 
     st.subheader("WAR semaine par semaine")
     tous = resume.sort_values("war_total", ascending=False)["nom"].tolist()
