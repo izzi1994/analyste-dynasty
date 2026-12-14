@@ -25,7 +25,7 @@ Deux sortes de données :
 import io
 import time
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pandas as pd
 
@@ -66,7 +66,7 @@ def preparer(bavard: bool = False) -> dict:
             with redirect_stdout(io.StringIO()):
                 etape()
         durees[nom] = time.perf_counter() - debut
-    return {"maj": datetime.now(), "durees": durees}
+    return {"maj": datetime.now(timezone.utc), "durees": durees}  # en UTC : l'application l'affiche en heure de l'Est
 
 
 def main():

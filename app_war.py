@@ -11,6 +11,12 @@ heure (st.cache_data(ttl=3600)). Les saisons passées viennent de data/historiqu
 l'application tourne donc dans le cloud sans aucun fichier local. Si les API sont injoignables, elle se rabat sur
 les fichiers de data/ déjà présents, s'il y en a.
 
+Mise à jour à la demande (DEP-04) : le bouton « Mettre à jour les données » de la barre latérale vide le cache de la
+saison (et celui de l'optimiseur) et relance l'application, au plus une fois toutes les DELAI_MAJ (5 minutes) depuis
+la dernière mise à jour, automatique ou non. Pendant le chargement, un indicateur tourne avec le temps écoulé.
+Toutes les heures affichées sont en heure de l'Est (America/Toronto, heure normale ou avancée selon la date) : le
+serveur, lui, est en UTC dans le cloud.
+
 Barre latérale : positions (choix multiple), équipe de la ligue (izzi par défaut, ou « Toute la ligue ») et
 recherche par nom.
 Page principale : 3 indicateurs pour izzi (WAR total, meilleur joueur, rang parmi les équipes de la ligue), puis le
@@ -63,7 +69,9 @@ Choix :
   joueurs n'a pas d'identifiant Sleeper).
 """
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -411,11 +419,41 @@ def indicateurs(resume: pd.DataFrame, equipe_moi: str) -> None:
               help="Équipes classées par la somme du WAR total de leur roster actuel, positions filtrées.")
 
 
-@st.cache_data(ttl=3600, show_spinner="Chargement de la saison depuis Sleeper et nflverse, puis calcul du WAR et "
-                                     "des projections (environ 15 secondes)…")
+FUSEAU = ZoneInfo("America/Toronto")  # heure de l'Est, normale (UTC−5) ou avancée (UTC−4) selon la date
+DELAI_MAJ = timedelta(minutes=5)      # délai minimum entre deux mises à jour des données (DEP-04)
+
+
+def heure_est(moment: datetime, format: str = "%d/%m à %H:%M") -> str:
+    """Date et heure en heure de l'Est. Un datetime sans fuseau est l'heure locale du serveur (UTC dans le cloud) :
+    astimezone le convertit correctement dans les deux cas."""
+    return moment.astimezone(FUSEAU).strftime(format)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)  # l'indicateur de chargement est dans main()
 def donnees_saison() -> dict:
     """Saison en cours rechargée depuis les API, une fois par heure au plus (DEP-02)."""
     return preparer()
+
+
+def barre_mise_a_jour(maj: datetime | None) -> None:
+    """Heure des données et bouton « Mettre à jour les données », dans la barre latérale de chaque page (DEP-04).
+    maj : heure de la dernière mise à jour réussie, None si on ne la connaît pas."""
+    barre = st.sidebar.container(border=True)
+    if maj is not None:
+        barre.caption(f"Données Sleeper et nflverse du **{heure_est(maj)}** (heure de l'Est). Rechargées "
+                      "automatiquement au plus une fois par heure.")
+    if barre.button("Mettre à jour les données", icon=":material/refresh:", width="stretch",
+                    help="Relit Sleeper et nflverse, puis recalcule le WAR et les projections (environ 15 "
+                         "secondes). Au plus une fois toutes les 5 minutes."):
+        prochaine = maj + DELAI_MAJ if maj is not None else None
+        if prochaine is not None and datetime.now(timezone.utc) < prochaine:
+            attente = (prochaine - datetime.now(timezone.utc)).total_seconds() / 60
+            barre.warning(f"Données mises à jour il y a moins de 5 minutes : prochaine mise à jour possible à "
+                          f"{heure_est(prochaine, '%H:%M')} (dans {max(attente, 1):.0f} min).")
+        else:
+            donnees_saison.clear()
+            optimisation.clear()  # l'optimiseur relit les projections recalculées
+            st.rerun()
 
 
 def page_war():
@@ -426,7 +464,8 @@ def page_war():
         st.stop()
     hebdo, resume = charger(WAR_HEBDO, WAR_HEBDO.stat().st_mtime)
     semaines = hebdo["semaine"]
-    st.caption(f"Semaines {semaines.min()} à {semaines.max()} · {len(resume)} joueurs · "
+    st.caption(f"Semaines {semaines.min()} à {semaines.max()} · {len(resume)} joueurs · données du "
+               f"{heure_est(datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc))} (heure de l'Est) · "
                "équipe fantasy = roster actuel")
 
     # Barre latérale : chaque widget renvoie sa valeur courante à chaque exécution du script.
@@ -680,11 +719,11 @@ def page_alignement():
     sortent = d[d["sleeper_id"].isin(r["alignement_actuel"]) & (d["case"] == "")]
 
     col_titre.caption(
-        f"Semaine {r['semaine']} · roster lu le {r['maj_roster']:%d/%m à %H:%M} ({r['source']}) · statuts de "
-        f"blessure Sleeper du {r['maj_joueurs']:%d/%m à %H:%M} · "
-        + (f"projections Sleeper (barème de la ligue) lues le {r['maj_projections']:%d/%m à %H:%M}"
+        f"Semaine {r['semaine']} · heures de l'Est · roster lu le {heure_est(r['maj_roster'])} ({r['source']}) · "
+        f"statuts de blessure Sleeper du {heure_est(r['maj_joueurs'])} · "
+        + (f"projections Sleeper (barème de la ligue) lues le {heure_est(r['maj_projections'])}"
            if r["source_projections"]["sleeper"] else
-           f"projections maison du {r['maj_projections']:%d/%m à %H:%M} (Sleeper injoignable)")
+           f"projections maison du {heure_est(r['maj_projections'])} (Sleeper injoignable)")
         + f" · équipes en bye : {', '.join(sorted(r['bye'])) or 'aucune'}")
     if not r["source_projections"]["sleeper"]:
         st.warning(f"Projections Sleeper indisponibles ({r['source_projections']['erreur']}) : l'optimiseur utilise "
@@ -759,13 +798,17 @@ def page_alignement():
 
 def main():
     st.set_page_config(page_title="Analyste dynasty", layout="wide")
+    maj = None
     try:
-        saison = donnees_saison()
-        st.sidebar.caption(f"Saison rechargée depuis Sleeper et nflverse le {saison['maj']:%d/%m à %H:%M} "
-                           f"({sum(saison['durees'].values()):.0f} s), rechargée au plus une fois par heure.")
+        with st.spinner("Mise à jour des données : Sleeper et nflverse, puis calcul du WAR et des projections "
+                        "(environ 15 secondes)…", show_time=True):
+            maj = donnees_saison()["maj"]
     except Exception as erreur:  # API injoignable : on garde les fichiers de data/ s'ils existent
         st.warning(f"La saison n'a pas pu être rechargée depuis les API ({erreur}). "
                    + ("Les données affichées sont celles du dernier chargement." if WAR_HEBDO.exists() else ""))
+        if WAR_HEBDO.exists():
+            maj = datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc)
+    barre_mise_a_jour(maj)
     st.navigation([st.Page(page_war, title="WAR", default=True),
                    st.Page(page_alignement, title="Alignement optimal", url_path="alignement")]).run()
 
