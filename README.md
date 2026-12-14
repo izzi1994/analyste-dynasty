@@ -207,9 +207,18 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 
 En ligne : **[appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app)** (Streamlit Community Cloud).
 
+**Une application pour chaque gérant.** En haut de la barre latérale, « Mon équipe » choisit l'équipe que
+l'application suit, sur ses deux pages : indicateurs, joueurs surlignés, joueurs superposés aux médianes, et
+alignement optimal face à l'adversaire de cette équipe. Le choix est gardé dans l'adresse
+(`…streamlit.app/?equipe=Douminic`) : chaque gérant met son propre lien en favori. Sans paramètre, c'est izzi.
+Ainsi, l'équipe de Douminic a pour meilleur joueur Christian McCaffrey (1,91 victoire) et se classe 4ᵉ, celle de
+nsaey Jaxon Smith-Njigba (2,22) et 2ᵉ ; l'optimiseur tourne pour les 12 équipes, et les adversaires se répondent
+deux à deux.
+
 `app_war.py` (Streamlit, WAR-05 à WAR-07, WAR-10 à WAR-12) met ces résultats à portée de clic :
-- **filtres** : positions, équipe de la ligue (izzi par défaut, ou toute la ligue) et recherche par nom ;
-- **trois indicateurs** : WAR total d'izzi, son meilleur joueur et son rang parmi les 12 équipes ;
+- **filtres** : positions, équipe du classement (la sienne par défaut, une autre, toute la ligue ou les agents
+  libres) et recherche par nom ;
+- **trois indicateurs** : WAR total de l'équipe choisie, son meilleur joueur et son rang parmi les 12 équipes ;
 - **un classement triable** : WAR total, WAR par match joué et matchs joués ;
 - **le WAR par position** : pour QB, RB, WR ou TE, un graphique en barres de tous les joueurs de la ligue, du plus
   grand WAR au plus petit, ceux d'izzi en bleu. On choisit la mesure : WAR total, ou WAR par match joué (joueurs
