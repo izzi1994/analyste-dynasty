@@ -15,8 +15,11 @@ Entrées :
   data/processed/projections_semaine.csv (OPT-01), qui donne aussi la semaine et les écarts-types (OPT-06) ;
 - règles d'alignement de la ligue (OPT-02, regles_alignement.py) : 11 cases et positions admises ;
 - roster d'izzi (Sleeper) : joueurs, IR (reserve), taxi, titulaires actuels ;
-- base des joueurs Sleeper (data/players_nfl.json, equipe.py) : équipe NFL, positions et statut de blessure
-  (injury_status). Le cache est retéléchargé s'il a plus de 24 h ; son âge est affiché ;
+- statut de blessure (injury_status) : celui des projections Sleeper, relues à chaque calcul (DEP-04) ; pour un
+  joueur absent des projections, ou si Sleeper est injoignable, celui de la base des joueurs ;
+- base des joueurs Sleeper (data/players_nfl.json, equipe.py) : équipe NFL, positions et statut de blessure de
+  secours. Le cache est retéléchargé s'il a plus de 24 h (Sleeper demande de ne pas la lire plus d'une fois par
+  jour) ;
 - calendrier nflverse : équipes en bye la semaine projetée.
 
 À total égal, un titulaire actuel garde sa case (bonus RESTER, bien plus petit que le centième de point des
@@ -77,7 +80,7 @@ from scipy.stats import norm
 from equipe import CACHE_JOUEURS, charger_joueurs
 from ligue import API, LEAGUE_ID, get_json
 from projections import SORTIE_POSITIONS as ECARTS_TYPES_POSITIONS
-from projections_sleeper import points_projetes
+from projections_sleeper import points_projetes, statuts_blessure
 from rapport import MOI
 from regles_alignement import ROSTER_JOUEURS, lire_regles, positions_joueur
 from war_distributions import roster_id_moi
@@ -128,7 +131,9 @@ def candidats(roster: dict, joueurs_sleeper: dict, projections: pd.DataFrame, by
     for pid in roster["joueurs"]:
         j = joueurs_sleeper.get(pid, {})
         equipe = j.get("team") or ""
-        blessure = j.get("injury_status") or ""
+        # Statut des projections Sleeper (plus frais), sinon celui de la base des joueurs.
+        frais = projections["blessure"].get(pid) if "blessure" in projections else None
+        blessure = frais if isinstance(frais, str) else (j.get("injury_status") or "")
         if EQUIPES_SLEEPER_NFLVERSE.get(equipe, equipe) in bye:
             ecarte = f"bye ({equipe})"
         elif blessure in BLESSES:
@@ -294,19 +299,21 @@ def secours(cases: list[dict], d: pd.DataFrame, titulaire_index) -> dict:
 
 
 def projections_semaine(projections_csv: pd.DataFrame, semaine: int) -> tuple[pd.DataFrame, dict]:
-    """sleeper_id → projection (Sleeper en direct, sinon maison) et écart-type (maison), et un résumé de la source :
-    sleeper (lu ou non), erreur éventuelle."""
+    """sleeper_id → projection (Sleeper en direct, sinon maison), écart-type (maison) et statut de blessure (Sleeper,
+    vide si Sleeper ne liste pas le joueur), et un résumé de la source : sleeper (lu ou non), erreur éventuelle."""
     csv = projections_csv.dropna(subset=["sleeper_id"]).set_index("sleeper_id")
     maison = csv["projection_maison"] if "projection_maison" in csv else csv["projection"]
     try:
         sleeper = points_projetes(nfl.get_current_season(), semaine, rafraichir=True)
+        statuts = statuts_blessure(nfl.get_current_season(), semaine)  # même téléchargement, relu du cache
         erreur = ""
-    except Exception as e:  # API injoignable : projection maison pour tous
-        sleeper, erreur = pd.Series(dtype=float), str(e)
+    except Exception as e:  # API injoignable : projection maison et statuts de la base des joueurs pour tous
+        sleeper, statuts, erreur = pd.Series(dtype=float), pd.Series(dtype=object), str(e)
     index = maison.index.union(sleeper.index)
     projections = pd.DataFrame({"projection": sleeper.reindex(index).fillna(maison.reindex(index)),
                                 "ecart_type": csv["ecart_type"].reindex(index),
-                                "source": np.where(sleeper.reindex(index).notna(), "sleeper", "maison")}, index=index)
+                                "source": np.where(sleeper.reindex(index).notna(), "sleeper", "maison"),
+                                "blessure": statuts.reindex(index)}, index=index)
     return projections, {"sleeper": not erreur, "erreur": erreur}
 
 
@@ -345,7 +352,9 @@ def calculer(hors_ligne: bool = False) -> dict:
         "alignement_actuel": roster["alignement_actuel"],
         "plans": {i: secours(cases, d, i) for i in douteux.index},
         "maj_roster": datetime.now() if not hors_ligne else datetime.fromtimestamp(ROSTER_JOUEURS.stat().st_mtime),
-        "maj_joueurs": datetime.fromtimestamp(CACHE_JOUEURS.stat().st_mtime),
+        # Statuts de blessure : lus avec les projections Sleeper, sinon ceux de la base des joueurs (DEP-04).
+        "maj_joueurs": (datetime.now() if source_projections["sleeper"]
+                        else datetime.fromtimestamp(CACHE_JOUEURS.stat().st_mtime)),
         "maj_projections": (datetime.now() if source_projections["sleeper"]
                             else datetime.fromtimestamp(PROJECTIONS.stat().st_mtime)),
         "source_projections": source_projections,
@@ -373,8 +382,10 @@ def main():
     sp = r["source_projections"]
     print("Projections : " + ("Sleeper en direct, barème de la ligue" if sp["sleeper"]
                               else f"maison (Sleeper injoignable : {sp['erreur']})"))
+    statuts = ("lus avec les projections" if sp["sleeper"]
+               else f"de la base des joueurs, mise à jour il y a {age_cache:.0f} h")
     print(f"Optimiseur d'{MOI}, semaine {semaine} · roster : {roster['source']} · statuts de blessure Sleeper "
-          f"mis à jour il y a {age_cache:.0f} h · équipes en bye : {', '.join(sorted(bye)) or 'aucune'}\n")
+          f"{statuts} · équipes en bye : {', '.join(sorted(bye)) or 'aucune'}\n")
     exclus = d[d["ecarte"] != ""].sort_values(["ecarte", "projection"], ascending=[True, False])
     print(f"Joueurs exclus ({len(exclus)}) :")
     print(exclus[["nom", "equipe_nfl", "projection", "ecarte"]].rename(columns={"ecarte": "raison"})

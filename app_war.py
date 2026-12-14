@@ -720,7 +720,9 @@ def page_alignement():
 
     col_titre.caption(
         f"Semaine {r['semaine']} · heures de l'Est · roster lu le {heure_est(r['maj_roster'])} ({r['source']}) · "
-        f"statuts de blessure Sleeper du {heure_est(r['maj_joueurs'])} · "
+        + (f"statuts de blessure Sleeper lus avec les projections le {heure_est(r['maj_joueurs'])} · "
+           if r["source_projections"]["sleeper"] else
+           f"statuts de blessure de la base des joueurs Sleeper du {heure_est(r['maj_joueurs'])} · ")
         + (f"projections Sleeper (barème de la ligue) lues le {heure_est(r['maj_projections'])}"
            if r["source_projections"]["sleeper"] else
            f"projections maison du {heure_est(r['maj_projections'])} (Sleeper injoignable)")

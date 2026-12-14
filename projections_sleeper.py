@@ -67,6 +67,16 @@ def points_projetes(saison: int, semaine: int, rafraichir: bool = False,
     return pd.Series(points, name="projection_sleeper", dtype=float)
 
 
+def statuts_blessure(saison: int, semaine: int, rafraichir: bool = False) -> pd.Series:
+    """sleeper_id → statut de blessure Sleeper (injury_status : Out, Questionable…, "" si aucun), lu dans le même
+    téléchargement que les points (objet player de chaque ligne). Les projections sont relues à chaque calcul de
+    l'optimiseur : le statut est donc plus frais que celui de la base des joueurs, téléchargée une fois par jour
+    (DEP-04)."""
+    statuts = {str(ligne["player_id"]): (ligne["player"].get("injury_status") or "")
+               for ligne in telecharger(saison, semaine, rafraichir) if isinstance(ligne.get("player"), dict)}
+    return pd.Series(statuts, name="blessure", dtype=object)
+
+
 def age_cache(saison: int, semaine: int) -> float | None:
     """Âge du fichier en cache, en heures (None s'il n'existe pas)."""
     chemin = CACHE / f"{saison}_S{semaine:02d}.json"
