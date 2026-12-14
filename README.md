@@ -342,6 +342,41 @@ La deuxième page de l'application (`app_war.py`, OPT-05) montre la recommandati
 - l'**heure de mise à jour** du roster, des statuts de blessure et des projections, un bouton « Actualiser » qui
   relit Sleeper, et la liste repliable des joueurs exclus et du banc.
 
+### Points max ou victoire max
+
+Maximiser les points projetés n'est pas tout à fait maximiser les chances de gagner : favori, on a intérêt à un
+score peu dispersé, qui protège l'avance ; outsider, à un score dispersé, qui laisse une chance de gros match.
+L'optimiseur a donc un second mode (OPT-06) :
+
+    P(victoire) = Φ((μ izzi − μ adversaire) / √(σ² izzi + σ² adversaire))
+
+- **Écart-type de chaque joueur** (`projections.py`) : la dispersion de ses scores autour de sa propre moyenne,
+  rétrécie vers celle de sa position quand il a peu de matchs :
+  `variance = ((n − 1) · s² + 8 · variance de position) / ((n − 1) + 8)`. La variance de position est celle des
+  joueurs des rosters autour de leur propre moyenne : QB 7,7, RB 6,6, WR 6,5, TE 5,7 points d'écart-type.
+- **Adversaire** : l'équipe qui a le même `matchup_id` qu'izzi dans Sleeper. On suppose qu'il aligne son meilleur
+  alignement par points, avec les mêmes exclusions.
+- **Candidats** : les 20 meilleurs alignements d'izzi par points projetés, distincts par leurs titulaires. Ils sont
+  énumérés exactement (méthode de Lawler : « sans le titulaire 1 », « avec lui mais sans le 2 »…), ce qu'un
+  contrôle par force brute sur les 2 320 alignements possibles de la semaine 14 confirme.
+- **Choix** : celui des 20 qui maximise P(victoire). Les scores des joueurs sont supposés indépendants.
+
+**Le poids de la position compte plus que le joueur.** Sur les semaines 4 à 13, la vraisemblance des points réels
+est la meilleure entre 8 et 20 pseudo-matchs de position (−3,395 à −3,394, contre −3,485 avec 1) ; 8 est retenu.
+Avec ce poids, 68,5 % des scores tombent à moins d'un écart-type de la projection, ce qu'attend une loi normale
+(68 %). Une douzaine de matchs ne suffit pas à distinguer un joueur « régulier » d'un joueur « explosif » : les
+écarts-types d'une même position restent proches (de 4,9 à 9,0 points chez izzi).
+
+**Conséquence : les deux modes diffèrent rarement.** En semaine 14, izzi est outsider de 13,7 points face à
+OMGTheyKilledKenny (164,6 projetés, écart-type 23,8) : 34,2 % de chances avec l'alignement points max, et aucun des
+19 suivants ne fait mieux. Même avec un adversaire fictif entre 110 et 200 points, le choix reste le même. Le mode
+sert quand un joueur a un profil vraiment à part ; l'explication affichée dit alors qui entre, qui sort, combien de
+points coûte l'échange et combien de probabilité il rapporte.
+
+La page « Alignement optimal » montre les deux alignements côte à côte, avec leur probabilité de victoire, les
+joueurs qui ne figurent que dans l'un des deux en jaune, l'explication, et le tableau des 20 candidats. Hors ligne,
+le mode n'est pas calculé : l'adversaire de la semaine se lit sur Sleeper.
+
 ## 6. Décisions et leçons
 
 - **Toujours comparer à une base naïve.** Un modèle n'a d'intérêt que s'il bat la règle la plus simple. Le test se
@@ -407,6 +442,11 @@ La deuxième page de l'application (`app_war.py`, OPT-05) montre la recommandati
     raisonnés, pas des valeurs mesurées ;
   - la comparaison avec US-11 se fait en rangs, et seulement pour les joueurs à valeur positive : la valeur
     s'arrête à 0, ce qui met près de la moitié des joueurs ex æquo.
+- **Probabilité de victoire** (OPT-06) : la somme des variances des titulaires sous-estime l'incertitude d'une
+  équipe. Sur les semaines 4 à 13, l'écart réel entre score et projection vaut 1,36 fois l'écart-type calculé : les
+  joueurs d'une même équipe NFL ne sont pas indépendants, et l'erreur de la projection elle-même est ignorée. Les
+  matchs donnés gagnés à 91 % en moyenne l'ont été à 79 %. L'adversaire est supposé aligner son meilleur
+  alignement, pas celui qu'il a vraiment enregistré.
 
 **Prochaines étapes**
 1. Enrichir la projection avec le volume de jeu et les changements d'équipe, et faire varier l'effet de l'âge selon
@@ -416,6 +456,8 @@ La deuxième page de l'application (`app_war.py`, OPT-05) montre la recommandati
 3. Ajouter au contexte les joueurs libres, les points de chaque semaine et l'âge de début du déclin par position : ce
    sont les informations qui manquaient à l'IA.
 4. Mesurer après coup si les échanges recommandés ont réellement amélioré l'équipe.
+5. Calibrer l'incertitude d'équipe du mode victoire max (facteur mesuré de 1,36, ou corrélations entre coéquipiers
+   NFL).
 
 ## 8. Comment l'exécuter
 
@@ -473,12 +515,12 @@ python war_references.py      # WAR-02 → data/processed/references_semaines.cs
 python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv (statut joué / absent / bye),
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
 streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 à WAR-12 → application sur http://localhost:8501
-                              # OPT-05 → page « Alignement optimal » sur http://localhost:8501/alignement
+                              # OPT-05, OPT-06 → page « Alignement optimal » sur http://localhost:8501/alignement
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
-python projections.py         # OPT-01 → data/processed/projections_semaine.csv, erreur par position face à
-                              # la moyenne saison et projections des joueurs d'izzi
+python projections.py         # OPT-01, OPT-06 → data/processed/projections_semaine.csv (projection et écart-type),
+                              # ecarts_types_positions.csv, erreur par position et choix du rétrécissement
 python regles_alignement.py   # OPT-02 → data/processed/regles_alignement.json (--api : relit en direct)
-python optimiseur.py          # OPT-03, OPT-04 → exclus, alignement optimal, secours d'izzi, data/processed/alignement_izzi.csv
+python optimiseur.py          # OPT-03, OPT-04, OPT-06 → exclus, alignement optimal, secours, victoire max, alignement_izzi.csv
                               # (--hors-ligne : roster de data/raw au lieu de l'API Sleeper)
 ```
 
@@ -497,11 +539,11 @@ python optimiseur.py          # OPT-03, OPT-04 → exclus, alignement optimal, s
 | `calculateur_echange.py` | calculateur d'échange en page HTML autonome |
 | `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
-| `app_war.py` | application Streamlit : page WAR (filtres, indicateurs d'izzi, classement, WAR par position, graphique et alertes) et page « Alignement optimal » (actuel et recommandé, gain, secours) |
+| `app_war.py` | application Streamlit : page WAR (filtres, indicateurs d'izzi, classement, WAR par position, graphique et alertes) et page « Alignement optimal » (actuel et recommandé, gain, secours, points max ou victoire max) |
 | `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
-| `projections.py` | projection des points de la semaine à venir et son test sur les semaines passées |
+| `projections.py` | projection des points de la semaine à venir et son écart-type, testés sur les semaines passées |
 | `regles_alignement.py` | règles d'alignement de la ligue (cases, FLEX, SUPER_FLEX) et positions admises de chaque joueur |
-| `optimiseur.py` | alignement optimal d'izzi pour la semaine à venir, comparé à l'alignement actuel |
+| `optimiseur.py` | alignement optimal d'izzi pour la semaine à venir, comparé à l'alignement actuel, et mode victoire max face à l'adversaire |
 | `demo_war.md` | texte d'une minute pour présenter le WAR en démo |
 | `graphiques/` | graphiques exportés en PNG |
 
