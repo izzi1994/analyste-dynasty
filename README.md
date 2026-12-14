@@ -215,6 +215,23 @@ Ainsi, l'équipe de Douminic a pour meilleur joueur Christian McCaffrey (1,91 vi
 nsaey Jaxon Smith-Njigba (2,22) et 2ᵉ ; l'optimiseur tourne pour les 12 équipes, et les adversaires se répondent
 deux à deux.
 
+Les liens de chaque gérant :
+
+| Équipe | Gérant | Lien personnel |
+|---|---|---|
+| 010101010 | 010101010 | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=010101010](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=010101010) |
+| aeroplan | qhsballer | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=qhsballer](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=qhsballer) |
+| CerebralCharles | CerebralCharles | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=CerebralCharles](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=CerebralCharles) |
+| Faufileux | SneakHurts | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=SneakHurts](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=SneakHurts) |
+| Hospital Squad | KingHelice37 | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=KingHelice37](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=KingHelice37) |
+| Joe Buck Yourself | dannycb | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=dannycb](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=dannycb) |
+| Lamarvelous Rookie | annefred15 | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=annefred15](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=annefred15) |
+| OMGTheyKilledKenny | Douminic | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=Douminic](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=Douminic) |
+| Strib club | isaacvez | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=isaacvez](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=isaacvez) |
+| Twin Towers | izzi | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=izzi](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=izzi) |
+| wheninRome | marcann | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=marcann](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=marcann) |
+| “O” | nsaey | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=nsaey](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=nsaey) |
+
 `app_war.py` (Streamlit, WAR-05 à WAR-07, WAR-10 à WAR-12) met ces résultats à portée de clic :
 - **filtres** : positions, équipe du classement (la sienne par défaut, une autre, toute la ligue ou les agents
   libres) et recherche par nom ;
