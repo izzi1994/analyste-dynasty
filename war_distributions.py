@@ -28,11 +28,12 @@ SORTIE = Path("data/processed/distributions_semaines.csv")
 GRAPHIQUE = Path("graphiques/18_distributions_semaines.png")
 
 
-def roster_id_moi() -> int:
-    """roster_id de l'équipe d'izzi, retrouvé par son nom d'utilisateur Sleeper (MOI)."""
+def roster_id_moi(pseudo: str = MOI) -> int:
+    """roster_id de l'équipe d'un gérant, retrouvé par son nom d'utilisateur Sleeper (izzi par défaut ; un autre
+    gérant pour la page personnalisée d'app_war.py)."""
     gerants = pd.read_csv("data/raw/gerants.csv", dtype={"user_id": str})
     rosters = pd.read_csv("data/raw/rosters.csv", dtype={"owner_id": str})
-    user_id = gerants.loc[gerants.display_name == MOI, "user_id"].iloc[0]
+    user_id = gerants.loc[gerants.display_name == pseudo, "user_id"].iloc[0]
     return int(rosters.loc[rosters.owner_id == user_id, "roster_id"].iloc[0])
 
 

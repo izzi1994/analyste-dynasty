@@ -219,22 +219,30 @@ def meilleurs_alignements(cases: list[dict], d: pd.DataFrame, n: int = N_ALIGNEM
     return trouves
 
 
-def adversaire(semaine: int, joueurs_sleeper: dict, projections: pd.DataFrame, bye: set[str],
-               cases: list[dict]) -> dict:
-    """Adversaire d'izzi de la semaine (même matchup_id, API Sleeper) et son meilleur alignement par points
-    projetés : nom, titulaires, μ et σ² de son score."""
-    rid = roster_id_moi()
-    matchups = get_json(f"{API}/league/{LEAGUE_ID}/matchups/{semaine}")
-    match = next(m["matchup_id"] for m in matchups if m["roster_id"] == rid)
-    rid_adv = next(m["roster_id"] for m in matchups if m["matchup_id"] == match and m["roster_id"] != rid)
-    d = candidats(roster_moi(False, cases, rid_adv), joueurs_sleeper, projections, bye)
-    titulaires = d.loc[optimiser(cases, d).index]
+def nom_equipe(rid: int) -> str:
+    """« Nom d'équipe (pseudo) » d'un roster, comme dans war_hebdo.csv."""
     rosters = pd.read_csv("data/raw/rosters.csv", dtype={"owner_id": str})
     gerants = pd.read_csv("data/raw/gerants.csv", dtype={"user_id": str})
-    owner = rosters.loc[rosters["roster_id"] == rid_adv, "owner_id"].iloc[0]
+    owner = rosters.loc[rosters["roster_id"] == rid, "owner_id"].iloc[0]
     g = gerants[gerants["user_id"] == owner].iloc[0]
-    nom = (g["team_name"] if isinstance(g.get("team_name"), str) else g["display_name"]) + f" ({g['display_name']})"
-    return {"roster_id": rid_adv, "nom": nom, "titulaires": titulaires,
+    return (g["team_name"] if isinstance(g.get("team_name"), str) else g["display_name"]) + f" ({g['display_name']})"
+
+
+def adversaire(semaine: int, joueurs_sleeper: dict, projections: pd.DataFrame, bye: set[str],
+               cases: list[dict], rid: int | None = None) -> dict | None:
+    """Adversaire de l'équipe rid (izzi par défaut) la semaine donnée (même matchup_id, API Sleeper) et son meilleur
+    alignement par points projetés : nom, titulaires, μ et σ² de son score. None si l'équipe n'a pas de match cette
+    semaine (éliminée des séries, par exemple)."""
+    rid = roster_id_moi() if rid is None else rid
+    matchups = get_json(f"{API}/league/{LEAGUE_ID}/matchups/{semaine}")
+    match = next((m.get("matchup_id") for m in matchups if m["roster_id"] == rid), None)
+    rid_adv = next((m["roster_id"] for m in matchups
+                    if match is not None and m.get("matchup_id") == match and m["roster_id"] != rid), None)
+    if rid_adv is None:
+        return None
+    d = candidats(roster_moi(False, cases, rid_adv), joueurs_sleeper, projections, bye)
+    titulaires = d.loc[optimiser(cases, d).index]
+    return {"roster_id": rid_adv, "nom": nom_equipe(rid_adv), "titulaires": titulaires,
             "mu": titulaires["projection"].sum(), "variance": (titulaires["ecart_type"] ** 2).sum()}
 
 
@@ -266,7 +274,8 @@ def explication_victoire(r: dict) -> str:
     t = v["tableau"]
     pts, vic = t.iloc[0], t.iloc[v["choix"]]
     ecart = pts["points"] - adv["mu"]
-    statut = (f"{MOI} est favori de {ecart:.1f} pts" if ecart > 0 else f"{MOI} est outsider de {-ecart:.1f} pts")
+    qui = r.get("pseudo", MOI)
+    statut = (f"{qui} est favori de {ecart:.1f} pts" if ecart > 0 else f"{qui} est outsider de {-ecart:.1f} pts")
     if v["choix"] == 0:
         return (f"Les deux modes choisissent le même alignement : {statut}, et aucun des {len(t) - 1} alignements "
                 f"suivants par points ne compense ses points perdus par un écart-type plus favorable.")
@@ -317,20 +326,22 @@ def projections_semaine(projections_csv: pd.DataFrame, semaine: int) -> tuple[pd
     return projections, {"sleeper": not erreur, "erreur": erreur}
 
 
-def calculer(hors_ligne: bool = False) -> dict:
+def calculer(hors_ligne: bool = False, pseudo: str = MOI) -> dict:
     """Tout le calcul de l'optimiseur, pour ce script et pour la page « Alignement optimal » d'app_war.py.
 
     Rend : semaine, cases, d (une ligne par joueur du roster, avec sa case recommandée), alignement_actuel
     (sleeper_id par case), bye, adversaire et victoire (mode victoire max, None hors ligne), plans de secours des titulaires incertains (index de d → plan), et les heures de mise
     à jour (roster, base des joueurs Sleeper, projections).
+    pseudo : le gérant dont on optimise l'équipe (izzi par défaut ; n'importe quel gérant dans app_war.py).
     """
+    rid = roster_id_moi(pseudo)
     projections_csv = pd.read_csv(PROJECTIONS, dtype={"sleeper_id": str})
     semaine = int(projections_csv["semaine"].iloc[0])
     if "ecart_type" not in projections_csv:
         raise RuntimeError(f"{PROJECTIONS} n'a pas de colonne ecart_type : relance python projections.py (OPT-06)")
     projections, source_projections = projections_semaine(projections_csv, semaine)
     cases = lire_regles()["cases"]
-    roster = roster_moi(hors_ligne, cases)
+    roster = roster_moi(hors_ligne, cases, rid)
     bye = equipes_en_bye(semaine)
 
     joueurs_sleeper = charger_joueurs()  # retéléchargé si le cache a plus de 24 h
@@ -342,11 +353,13 @@ def calculer(hors_ligne: bool = False) -> dict:
     d["ordre"] = d.index.map(lambda i: affectation.get(i, len(cases)))
     adv = victoire = None
     if not hors_ligne:  # l'adversaire de la semaine ne se lit qu'en direct
-        adv = adversaire(semaine, joueurs_sleeper, projections, bye, cases)
+        adv = adversaire(semaine, joueurs_sleeper, projections, bye, cases, rid)
+    if adv is not None:
         victoire = mode_victoire(cases, d, adv, roster["alignement_actuel"])
         d["case_victoire"], d["ordre_victoire"] = victoire.pop("case"), victoire.pop("ordre")
     douteux = d[(d["case"] != "") & d["blessure"].isin(A_SURVEILLER)]
     return {
+        "pseudo": pseudo, "equipe": nom_equipe(rid),
         "adversaire": adv, "victoire": victoire,
         "semaine": semaine, "cases": cases, "d": d, "bye": bye, "source": roster["source"],
         "alignement_actuel": roster["alignement_actuel"],

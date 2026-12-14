@@ -17,8 +17,13 @@ la dernière mise à jour, automatique ou non. Pendant le chargement, un indicat
 Toutes les heures affichées sont en heure de l'Est (America/Toronto, heure normale ou avancée selon la date) : le
 serveur, lui, est en UTC dans le cloud.
 
-Barre latérale : positions (choix multiple), équipe de la ligue (izzi par défaut, ou « Toute la ligue ») et
-recherche par nom.
+Équipe personnalisée : en haut de la barre latérale, « Mon équipe » choisit le gérant dont l'application suit
+l'équipe, sur les deux pages : indicateurs, joueurs surlignés, joueurs superposés et alignement optimal avec son
+adversaire. Le choix est gardé dans l'adresse (?equipe=pseudo Sleeper) : chaque gérant peut mettre son lien en
+favori. Sans paramètre, c'est izzi. Plus bas dans les textes, « izzi » désigne l'équipe choisie.
+
+Barre latérale : positions (choix multiple), équipe du classement (mon équipe par défaut, une autre, « Toute la
+ligue » ou les agents libres) et recherche par nom.
 Page principale : 3 indicateurs pour izzi (WAR total, meilleur joueur, rang parmi les équipes de la ligue), puis le
 classement, triable en cliquant sur l'en-tête d'une colonne, le WAR total de tous les joueurs de la ligue à une
 position, en barres du plus grand au plus petit (joueurs d'izzi en bleu ; WAR total ou WAR par match joué), le
@@ -84,6 +89,7 @@ from optimiseur import A_SURVEILLER, N_ALIGNEMENTS, calculer, explication_victoi
 from war import MIN_MATCHS_ECART, SORTIE as WAR_HEBDO, mesures_saison
 
 TOUTE_LA_LIGUE = "Toute la ligue"
+PARAM_EQUIPE = "equipe"  # paramètre d'adresse de l'équipe choisie : ?equipe=pseudo
 AGENTS_LIBRES = "agent libre"
 # Palette catégorielle distincte et lisible en clair comme en sombre (8 joueurs au plus à la fois).
 COULEURS = ["#2a6fdb", "#e8743b", "#19a979", "#d64550", "#8e6bd6", "#b8860b", "#13a4b4", "#c45ab3"]
@@ -403,7 +409,7 @@ def graphique_war(hebdo: pd.DataFrame, joueurs: list[str], alertes: pd.DataFrame
     return fig
 
 
-def indicateurs(resume: pd.DataFrame, equipe_moi: str) -> None:
+def indicateurs(resume: pd.DataFrame, equipe_moi: str, pseudo: str) -> None:
     equipes = (resume[resume["equipe_fantasy"] != AGENTS_LIBRES]
                .groupby("equipe_fantasy")["war_total"].sum().sort_values(ascending=False))
     rang = equipes.index.get_loc(equipe_moi) + 1 if equipe_moi in equipes.index else None
@@ -411,11 +417,11 @@ def indicateurs(resume: pd.DataFrame, equipe_moi: str) -> None:
     meilleur = a_moi.loc[a_moi["war_total"].idxmax()] if len(a_moi) else None
 
     c1, c2, c3 = st.columns(3)
-    c1.metric(f"WAR total d'{MOI}", f"{a_moi['war_total'].sum():.2f}",
+    c1.metric(f"WAR total {de(pseudo)}", f"{a_moi['war_total'].sum():.2f}",
               help="Somme du WAR total des joueurs du roster actuel, positions filtrées.")
-    c2.metric(f"Meilleur joueur d'{MOI}", meilleur["nom"] if meilleur is not None else "—",
+    c2.metric(f"Meilleur joueur {de(pseudo)}", meilleur["nom"] if meilleur is not None else "—",
               f"{meilleur['war_total']:.2f} WAR" if meilleur is not None else None, delta_color="off")
-    c3.metric(f"Rang d'{MOI} dans la ligue", f"{rang} / {len(equipes)}" if rang else "—",
+    c3.metric(f"Rang {de(pseudo)} dans la ligue", f"{rang} / {len(equipes)}" if rang else "—",
               help="Équipes classées par la somme du WAR total de leur roster actuel, positions filtrées.")
 
 
@@ -433,6 +439,48 @@ def heure_est(moment: datetime, format: str = "%d/%m à %H:%M") -> str:
 def donnees_saison() -> dict:
     """Saison en cours rechargée depuis les API, une fois par heure au plus (DEP-02)."""
     return preparer()
+
+
+def equipes_ligue() -> dict[str, str]:
+    """pseudo Sleeper du gérant → « Nom d'équipe (pseudo) », comme dans war_hebdo.csv, triés par nom d'équipe."""
+    rosters = pd.read_csv("data/raw/rosters.csv", dtype={"owner_id": str})
+    gerants = pd.read_csv("data/raw/gerants.csv", dtype={"user_id": str})
+    g = gerants[gerants["user_id"].isin(rosters["owner_id"])]
+    noms = g["team_name"].fillna(g["display_name"]) + " (" + g["display_name"] + ")"
+    return dict(sorted(zip(g["display_name"], noms), key=lambda e: e[1].lower()))
+
+
+def de(pseudo: str) -> str:
+    """« d'izzi », « de Douminic » : élision devant une voyelle ou un h."""
+    return f"d'{pseudo}" if pseudo[:1].lower() in "aeiouyhàâéèêîôû" else f"de {pseudo}"
+
+
+def choisir_equipe() -> None:
+    """Sélecteur « Mon équipe » en haut de la barre latérale, commun aux deux pages. Valeur initiale : l'équipe de
+    l'adresse (?equipe=pseudo, sans tenir compte des majuscules), sinon izzi. Le choix est réécrit dans l'adresse à
+    chaque affichage, pour que le lien reste personnel d'une page à l'autre."""
+    try:
+        equipes = equipes_ligue()
+    except FileNotFoundError:  # aucune donnée chargée : on reste sur izzi
+        st.session_state["mon_equipe"] = MOI
+        return
+    demandee = str(st.query_params.get(PARAM_EQUIPE, "")).lower()
+    par_minuscules = {p.lower(): p for p in equipes}
+    if "mon_equipe" not in st.session_state or st.session_state["mon_equipe"] not in equipes:
+        st.session_state["mon_equipe"] = par_minuscules.get(demandee, MOI if MOI in equipes else next(iter(equipes)))
+    pseudo = st.sidebar.selectbox("Mon équipe", list(equipes), format_func=equipes.get, key="mon_equipe",
+                                  help="L'application suit cette équipe sur les deux pages. Le lien de la page "
+                                       "garde ce choix : mets-le en favori.")
+    st.query_params[PARAM_EQUIPE] = pseudo
+
+
+def mon_equipe() -> tuple[str, str]:
+    """(pseudo, « Nom d'équipe (pseudo) ») de l'équipe choisie dans la barre latérale."""
+    pseudo = st.session_state.get("mon_equipe", MOI)
+    try:
+        return pseudo, equipes_ligue().get(pseudo, pseudo)
+    except FileNotFoundError:
+        return pseudo, pseudo
 
 
 def barre_mise_a_jour(maj: datetime | None) -> None:
@@ -470,13 +518,14 @@ def page_war():
 
     # Barre latérale : chaque widget renvoie sa valeur courante à chaque exécution du script.
     equipes = sorted(e for e in resume["equipe_fantasy"].unique() if e != AGENTS_LIBRES)
-    equipe_moi = next(e for e in equipes if e.endswith(f"({MOI})"))
+    pseudo, equipe_moi = mon_equipe()
     with st.sidebar:
         st.header("Filtres")
         positions_dispo = ["QB", "RB", "WR", "TE"]
         positions = st.multiselect("Positions", positions_dispo, default=positions_dispo)
         options = [TOUTE_LA_LIGUE] + equipes + [AGENTS_LIBRES]
-        equipe = st.selectbox("Équipe", options, index=options.index(equipe_moi))
+        equipe = st.selectbox("Équipe du classement", options,
+                              index=options.index(equipe_moi) if equipe_moi in options else 0)
         recherche = st.text_input("Rechercher un joueur", placeholder="ex. Lamb")
         st.header("Alertes")
         fenetre = st.slider("Moyenne mobile (matchs)", 2, 5, FENETRE)
@@ -488,7 +537,7 @@ def page_war():
                                      "avant la fenêtre.")
 
     par_position = resume[resume["position"].isin(positions)]
-    indicateurs(par_position, equipe_moi)
+    indicateurs(par_position, equipe_moi, pseudo)
 
     classement = par_position
     if equipe != TOUTE_LA_LIGUE:
@@ -533,7 +582,7 @@ def page_war():
         help="Un écart au moins égal entre deux joueurs voisins du classement ouvre un nouveau tier.")
     st.plotly_chart(graphique_position(resume, position, nombre, equipe_moi, mesure,
                                        seuil_tier if avec_tiers else None), width="stretch")
-    st.caption(f"Tous les joueurs de la ligue à ce poste, agents libres compris ; ceux d'{MOI} en bleu. "
+    st.caption(f"Tous les joueurs de la ligue à ce poste, agents libres compris ; ceux {de(pseudo)} en bleu. "
                + (f"WAR par match : joueurs avec au moins {MIN_MATCHS_ECART} matchs joués seulement. "
                   if mesure == "war_par_match" else "")
                + f"Les noms s'affichent sous les barres à {NOMS_MAX} joueurs ou moins.")
@@ -557,25 +606,25 @@ def page_war():
                                                      else "%.4f"),
                 "zone": "Zone",
                 "chute": st.column_config.NumberColumn("Chute vers le tier suivant", format=fmt),
-                "moi": f"Joueurs d'{MOI}",
+                "moi": f"Joueurs {de(pseudo)}",
             },
         )
 
-    st.subheader("WAR hebdomadaire par position : médiane et joueurs d'izzi")
+    st.subheader(f"WAR hebdomadaire par position : médiane et joueurs {de(pseudo)}")
     tous_moi = (resume[(resume["equipe_fantasy"] == equipe_moi) & resume["position"].isin(positions)]
                 .sort_values("war_total", ascending=False)["nom"].tolist())
     col_joueurs, col_mode = st.columns([4, 1])
     # Par défaut, les 2 meilleurs joueurs d'izzi de chaque position (WAR total) : au-delà, les lignes s'emmêlent.
     defaut_moi = (resume[resume["nom"].isin(tous_moi)].sort_values("war_total", ascending=False)
                   .groupby("position").head(2)["nom"].tolist())
-    joueurs_moi = col_joueurs.multiselect(f"Joueurs d'{MOI} superposés", tous_moi, default=defaut_moi,
-                                          key=f"joueurs_moi_{'-'.join(positions)}",
+    joueurs_moi = col_joueurs.multiselect(f"Joueurs {de(pseudo)} superposés", tous_moi, default=defaut_moi,
+                                          key=f"joueurs_moi_{pseudo}_{'-'.join(positions)}",
                                           help="Par défaut, les 2 meilleurs de chaque position au WAR total.")
     petits_multiples = col_mode.toggle("Un graphique par position", value=False)
     if positions:
         st.plotly_chart(graphique_bandes(hebdo, positions, joueurs_moi, petits_multiples), width="stretch")
         st.caption("Tirets = médiane des joueurs des rosters de la ligue qui ont joué la semaine ; bande = du 25e au "
-                   f"75e percentile. Lignes pleines = joueurs d'{MOI}, interrompues en bye et en absence. "
+                   f"75e percentile. Lignes pleines = joueurs {de(pseudo)}, interrompues en bye et en absence. "
                    "Positions : celles du filtre de la barre latérale.")
     else:
         st.info("Choisis au moins une position dans la barre latérale.")
@@ -622,8 +671,9 @@ def page_war():
 
 
 @st.cache_data(ttl=300, show_spinner="Lecture du roster Sleeper et optimisation…")
-def optimisation() -> dict:
-    return calculer()
+def optimisation(pseudo: str) -> dict:
+    """Optimiseur de l'équipe du gérant pseudo, gardé 5 minutes par équipe."""
+    return calculer(pseudo=pseudo)
 
 
 COULEUR_CHANGEMENT = {"sort": "#fde0df", "entre": "#d9f2e3", "change de case": "#e3ecfa"}
@@ -666,7 +716,8 @@ def section_victoire(r: dict) -> None:
     """Alignements « points max » et « victoire max » côte à côte, probabilités de victoire et explication."""
     st.subheader("Points max ou victoire max")
     if r["victoire"] is None:
-        st.info("Mode victoire max indisponible hors ligne : l'adversaire de la semaine se lit sur l'API Sleeper.")
+        st.info(f"Mode victoire max indisponible : {r['pseudo']} n'a pas de match cette semaine dans Sleeper "
+                "(éliminé des séries, ou semaine de repos).")
         return
     d, adv, v = r["d"], r["adversaire"], r["victoire"]
     tableau = v["tableau"]
@@ -697,18 +748,19 @@ def section_victoire(r: dict) -> None:
                      column_config={"rang": "Rang", "points": st.column_config.NumberColumn("Pts", format="%.1f"),
                                     "ecart_type": st.column_config.NumberColumn("σ équipe", format="%.1f"),
                                     "p_victoire": st.column_config.NumberColumn("P(victoire)", format="percent")})
-    st.caption("P(victoire) = Φ((μ izzi − μ adversaire) / √(σ² izzi + σ² adversaire)), scores des joueurs supposés "
+    st.caption(f"P(victoire) = Φ((μ {r['pseudo']} − μ adversaire) / √(σ² {r['pseudo']} + σ² adversaire)), scores des joueurs supposés "
                "indépendants. L'écart-type de chaque joueur est rétréci vers celui de sa position (projections.py) : "
                "les écarts entre joueurs restent faibles, et les deux modes diffèrent rarement.")
 
 
 def page_alignement():
-    st.title(f"Alignement optimal d'{MOI}")
+    pseudo, _ = mon_equipe()
+    st.title(f"Alignement optimal {de(pseudo)}")
     col_titre, col_bouton = st.columns([5, 1])
     if col_bouton.button("Actualiser", help="Relit le roster Sleeper et relance l'optimiseur."):
         optimisation.clear()
     try:
-        r = optimisation()
+        r = optimisation(pseudo)
     except Exception as erreur:  # API Sleeper ou nflverse injoignable, fichier manquant
         st.error(f"L'optimiseur n'a pas pu tourner : {erreur}. Lance `python projections.py`, ou réessaie.")
         st.stop()
@@ -810,6 +862,7 @@ def main():
                    + ("Les données affichées sont celles du dernier chargement." if WAR_HEBDO.exists() else ""))
         if WAR_HEBDO.exists():
             maj = datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc)
+    choisir_equipe()
     barre_mise_a_jour(maj)
     st.navigation([st.Page(page_war, title="WAR", default=True),
                    st.Page(page_alignement, title="Alignement optimal", url_path="alignement")]).run()
