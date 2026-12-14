@@ -287,6 +287,45 @@ script réaffiche l'erreur de chaque poids à chaque exécution, pour revoir ce 
 La projection ne sait pas si le joueur jouera : la colonne `absent_derniere_semaine` signale ceux qui ont manqué
 la dernière semaine. Elle ignore aussi l'adversaire et les changements de rôle.
 
+**La saison précédente, elle, aide beaucoup** (OPT-08). Chaque projection est tirée vers les points par match du
+joueur la saison précédente (`historique.csv`), qui comptent pour 3 matchs : 75 % du poids en semaine 2, 20 % après
+12 matchs. Une recrue part du 25e percentile de sa position. L'erreur moyenne passe de 5,59 à 5,29 points, de 6,14 à
+5,38 sur les semaines 2 à 5, et baisse à chaque position. Deux ajustements sont mesurés sur les saisons 2022 à 2025
+(1 066 paires de saisons consécutives), puis vérifiés sur 2026 :
+- **2e année** : les joueurs sortant de leur saison de recrue font 0,86 point par match de mieux que prévu (± 0,28),
+  surtout les RB (+2,1). La médiane n'est que de +0,54 : quelques gros bonds, comme Matthew Golden (5,0 points par
+  match en 2025, 17,2 en 2026), tirent la moyenne. La prime de +0,86 réduit de moitié leur biais en 2026.
+- **changement d'équipe** : ces joueurs ne font pas mieux dans leur nouvelle équipe, plutôt moins bien
+  (−1,2 point par match, des vétérans libérés pèsent dans le groupe), mais leur saison précédente prédit moins bien
+  la suivante (corrélation 0,65 contre 0,83). Elle ne pèse que 2 matchs au lieu de 3.
+
+Corriger la projection par le rôle mesuré dans les snaps (part des snaps des derniers matchs) augmente l'erreur :
+comme la forme récente, c'est surtout du bruit.
+
+### Les projections Sleeper
+
+Même améliorée, une moyenne de points passés ne voit ni l'actualité, ni les changements de rôle, ni les inactifs.
+Depuis OPT-08, l'optimiseur utilise donc les **projections de Sleeper** (fournies par Rotowire) :
+`projections_sleeper.py` télécharge les statistiques projetées de chaque joueur (cibles, verges, touchés, bonus…) et
+les recalcule au barème exact de la ligue. Les semaines passées sont gardées en cache dans
+`data/raw/projections_sleeper/` ; la semaine à venir est relue à chaque calcul, car elle bouge jusqu'au coup
+d'envoi. La projection maison sert de secours (Sleeper injoignable, joueur non projeté) et de comparaison.
+
+| Position | Erreur moyenne, projection maison | Erreur moyenne, Sleeper |
+|---|---|---|
+| QB | 6,71 | 5,75 |
+| RB | 5,17 | 4,85 |
+| WR | 5,15 | 5,05 |
+| TE | 4,66 | 4,55 |
+| Toutes (2 706 projections) | 5,29 | **5,01** |
+
+Mélanger les deux n'apporte rien (5,00 avec 75 % Sleeper). Les projections Sleeper des semaines passées sont
+horodatées environ 35 heures après le coup d'envoi : on a vérifié qu'elles ne sont pas recalées sur les résultats.
+Téléchargées le lendemain des matchs, celles de la semaine 14 ont la même erreur que les autres, les matchs de plus
+de 31 points étaient projetés à 18 et les matchs à 0 point à 3,8. Elles intègrent en revanche les inactifs du jour
+de match : pour en profiter, il faut relancer l'optimiseur (ou « Actualiser ») peu avant les matchs. Un joueur que
+Sleeper liste sans statistiques (bye, blessé, remplaçant) vaut 0 point.
+
 ### Les règles d'alignement de la ligue
 
 `regles_alignement.py` (OPT-02) lit le format de la ligue Sleeper, pour que l'optimiseur respecte le vrai
@@ -362,14 +401,15 @@ L'optimiseur a donc un second mode (OPT-06) :
 - **Choix** : celui des 20 qui maximise P(victoire). Les scores des joueurs sont supposés indépendants.
 
 **Le poids de la position compte plus que le joueur.** Sur les semaines 4 à 13, la vraisemblance des points réels
-est la meilleure entre 8 et 20 pseudo-matchs de position (−3,395 à −3,394, contre −3,485 avec 1) ; 8 est retenu.
-Avec ce poids, 68,5 % des scores tombent à moins d'un écart-type de la projection, ce qu'attend une loi normale
-(68 %). Une douzaine de matchs ne suffit pas à distinguer un joueur « régulier » d'un joueur « explosif » : les
+est la meilleure entre 8 et 20 pseudo-matchs de position (−3,371 à −3,369, contre −3,453 avec 1) ; 8 est retenu,
+la plus petite valeur du plateau. Avec ce poids, 69 % des scores tombent à moins d'un écart-type de la projection
+maison, ce qu'attend une loi normale (68 %). Sleeper ne donne pas d'écart-type : ceux-ci servent aussi avec ses
+projections. Une douzaine de matchs ne suffit pas à distinguer un joueur « régulier » d'un joueur « explosif » : les
 écarts-types d'une même position restent proches (de 4,9 à 9,0 points chez izzi).
 
-**Conséquence : les deux modes diffèrent rarement.** En semaine 14, izzi est outsider de 13,7 points face à
-OMGTheyKilledKenny (164,6 projetés, écart-type 23,8) : 34,2 % de chances avec l'alignement points max, et aucun des
-19 suivants ne fait mieux. Même avec un adversaire fictif entre 110 et 200 points, le choix reste le même. Le mode
+**Conséquence : les deux modes diffèrent rarement.** En semaine 14, avec les projections Sleeper, izzi est
+outsider de 6,5 points face à OMGTheyKilledKenny (157,9 projetés, écart-type 23,6) : 42,3 % de chances avec
+l'alignement points max, et aucun des 19 suivants ne fait mieux. Même avec un adversaire fictif entre 110 et 200 points, le choix reste le même. Le mode
 sert quand un joueur a un profil vraiment à part ; l'explication affichée dit alors qui entre, qui sort, combien de
 points coûte l'échange et combien de probabilité il rapporte.
 
@@ -384,7 +424,8 @@ l'optimiseur avec les seules informations disponibles avant les matchs, puis la 
 face aux titulaires qu'izzi a réellement alignés et au vrai score de l'adversaire. La semaine 1 est sautée : aucun
 match ne la précède.
 
-Ce que l'optimiseur sait avant la semaine t : les projections calculées sur les semaines < t, le roster d'izzi de
+Ce que l'optimiseur sait avant la semaine t : les projections Sleeper de la semaine (ou la projection maison,
+calculée sur les semaines < t), le roster d'izzi de
 cette semaine-là (matchup Sleeper), les byes, le **rapport officiel de blessures** de la semaine (nflverse, publié
 le vendredi), les joueurs en réserve NFL (IR, PUP, suspendus) et les **inactifs du jour de match**, annoncés
 90 minutes avant chaque coup d'envoi, donc avant que le joueur soit verrouillé dans Sleeper.
@@ -392,14 +433,16 @@ le vendredi), les joueurs en réserve NFL (IR, PUP, suspendus) et les **inactifs
 | | Gain sur l'alignement réel | Bilan |
 |---|---|---|
 | Titulaires réels d'izzi | — | 9-3 |
-| Optimiseur, inactifs connus | **−27,8 points** (−2,3 par semaine) | 9-3 (1 victoire gagnée, 1 perdue) |
-| Optimiseur, rapport du vendredi seul | −102,6 points | 8-4 |
+| Optimiseur, projections Sleeper (OPT-08) | **+22,7 points** (+1,9 par semaine) | **10-2** (1 victoire gagnée, 0 perdue) |
+| Optimiseur, projection maison avec a priori, inactifs connus | −38,8 points | 7-5 (1 gagnée, 3 perdues) |
+| Optimiseur, projection maison d'OPT-01, inactifs connus | −27,8 points | 9-3 (1 gagnée, 1 perdue) |
+| Optimiseur, projection d'OPT-01, rapport du vendredi seul | −102,6 points | 8-4 |
 | Meilleur alignement a posteriori (avec le futur) | +271,3 points | — |
 
 ![Backtest de l'optimiseur : gain cumulé sur l'alignement réel](graphiques/20_backtest_optimiseur.png)
 
-**L'optimiseur ne bat pas le gérant.** Il promettait +123 points projetés sur la saison ; il en perd 28 et ne fait
-mieux que 4 semaines sur 12. Trois raisons :
+**Avec la projection maison, l'optimiseur ne battait pas le gérant.** Il promettait +123 points projetés sur la
+saison ; il en perdait 28 et ne faisait mieux que 4 semaines sur 12. Trois raisons :
 - **les débuts de saison** : de la semaine 3 à 5 (−27 points), les projections reposent sur 1 à 3 matchs, et
   l'optimiseur sort Brock Bowers ou Malik Nabers pour des joueurs moins sûrs ;
 - **le rôle des joueurs** : en semaines 11 et 12, il préfère Jacoby Brissett et Deebo Samuel Sr. à Justin Herbert
@@ -407,6 +450,15 @@ mieux que 4 semaines sur 12. Trois raisons :
 - **les inactifs** : sans eux, l'optimiseur aligne 5 joueurs Questionable finalement inactifs (Bowers en semaines
   11 et 12) à 0 point, et le retard passe de 28 à 103 points. Régler l'alignement après l'annonce des inactifs
   vaut plus que n'importe quel raffinement de projection.
+
+L'a priori de la saison précédente, meilleur sur toute la ligue, ne change rien à ce constat : −38,8 points. Sur
+12 semaines avec un ou deux choix serrés par semaine (±15 points chacun), le backtest est trop bruité (environ ±35
+points) pour départager deux projections proches ; l'erreur sur 2 706 projections est l'argument solide.
+
+**Avec les projections Sleeper, l'optimiseur bat le gérant** : +22,7 points, mieux ou aussi bien 9 semaines sur 12,
+et la semaine 7 perdue devient une victoire, sans aucune victoire perdue. Cinq semaines sur douze, l'alignement
+réel d'izzi est exactement celui que recommandent ces projections : le gérant s'en sert déjà, et c'est ce qui
+rendait une simple moyenne de points incapable de le battre.
 
 **Fuites d'information du futur**, listées par le script à chaque exécution :
 1. statuts de blessure Sleeper : ce sont ceux d'aujourd'hui → remplacés par le rapport de la semaine ;
@@ -416,7 +468,9 @@ mieux que 4 semaines sur 12. Trois raisons :
    les alignements sont identiques chaque semaine ;
 5. statut de réserve NFL des effectifs hebdomadaires : date de l'instantané inconnue, une mise en IR postérieure au
    match est possible (21 exclusions joueur-semaine concernées au plus) ;
-6. taxi squad actuel appliqué à toute la saison (approximation), positions Sleeper actuelles (stables).
+6. taxi squad actuel appliqué à toute la saison (approximation), positions Sleeper actuelles (stables) ;
+7. projections Sleeper : horodatées après les matchs, mais non recalées sur les résultats (voir plus haut) ;
+   elles intègrent les inactifs, publiés avant le coup d'envoi.
 
 ## 6. Décisions et leçons
 
@@ -488,6 +542,10 @@ mieux que 4 semaines sur 12. Trois raisons :
   joueurs d'une même équipe NFL ne sont pas indépendants, et l'erreur de la projection elle-même est ignorée. Les
   matchs donnés gagnés à 91 % en moyenne l'ont été à 79 %. L'adversaire est supposé aligner son meilleur
   alignement, pas celui qu'il a vraiment enregistré.
+- **Projections de la semaine** (OPT-08) : elles dépendent d'une adresse Sleeper non documentée, qui peut changer
+  (la projection maison prend alors le relais, 5,3 points d'erreur moyenne au lieu de 5,0) ; un joueur listé sans
+  statistiques vaut 0 ; le backtest repose sur les versions que Sleeper garde, pas sur des copies datées d'avant
+  les matchs.
 
 **Prochaines étapes**
 1. Enrichir la projection avec le volume de jeu et les changements d'équipe, et faire varier l'effet de l'âge selon
@@ -499,8 +557,8 @@ mieux que 4 semaines sur 12. Trois raisons :
 4. Mesurer après coup si les échanges recommandés ont réellement amélioré l'équipe.
 5. Calibrer l'incertitude d'équipe du mode victoire max (facteur mesuré de 1,36, ou corrélations entre coéquipiers
    NFL).
-6. Projections plus prudentes en début de saison (rétrécir vers la saison précédente ou la position) et
-   sensibles au rôle (titulaire ou remplaçant de son équipe NFL) : ce sont les deux pertes du backtest d'OPT-07.
+6. Archiver chaque semaine, avant les matchs, les projections Sleeper de la semaine à venir : le backtest
+   reposerait sur des versions dont on connaît l'heure, et l'adresse non documentée de Sleeper pourrait changer.
 
 ## 8. Comment l'exécuter
 
@@ -560,11 +618,11 @@ python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv 
 streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 à WAR-12 → application sur http://localhost:8501
                               # OPT-05, OPT-06 → page « Alignement optimal » sur http://localhost:8501/alignement
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
-python projections.py         # OPT-01, OPT-06 → data/processed/projections_semaine.csv (projection et écart-type),
+python projections.py         # OPT-01, OPT-06, OPT-08 → data/processed/projections_semaine.csv (maison, Sleeper, retenue, écart-type),
                               # ecarts_types_positions.csv, erreur par position et choix du rétrécissement
 python regles_alignement.py   # OPT-02 → data/processed/regles_alignement.json (--api : relit en direct)
 python optimiseur.py          # OPT-03, OPT-04, OPT-06 → exclus, alignement optimal, secours, victoire max, alignement_izzi.csv
-python backtest_optimiseur.py # OPT-07 → data/processed/backtest_optimiseur.csv, graphiques/20_backtest_optimiseur.png
+python backtest_optimiseur.py # OPT-07, OPT-08 → data/processed/backtest_optimiseur.csv, graphiques/20_backtest_optimiseur.png
                               # (--hors-ligne : roster de data/raw au lieu de l'API Sleeper)
 ```
 
@@ -585,7 +643,8 @@ python backtest_optimiseur.py # OPT-07 → data/processed/backtest_optimiseur.cs
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
 | `app_war.py` | application Streamlit : page WAR (filtres, indicateurs d'izzi, classement, WAR par position, graphique et alertes) et page « Alignement optimal » (actuel et recommandé, gain, secours, points max ou victoire max) |
 | `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
-| `projections.py` | projection des points de la semaine à venir et son écart-type, testés sur les semaines passées |
+| `projections.py` | projection maison de la semaine à venir (moyenne, saison précédente) et son écart-type, comparée à Sleeper sur les semaines passées |
+| `projections_sleeper.py` | projections Sleeper d'une semaine, au barème de la ligue, avec cache |
 | `regles_alignement.py` | règles d'alignement de la ligue (cases, FLEX, SUPER_FLEX) et positions admises de chaque joueur |
 | `optimiseur.py` | alignement optimal d'izzi pour la semaine à venir, comparé à l'alignement actuel, et mode victoire max face à l'adversaire |
 | `backtest_optimiseur.py` | l'optimiseur rejoué sur la saison sans information du futur, face aux vrais choix d'izzi |
