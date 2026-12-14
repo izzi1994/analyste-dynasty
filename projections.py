@@ -1,4 +1,4 @@
-"""Projection des points de chaque joueur de la ligue pour la semaine à venir (OPT-01).
+"""Projection des points de chaque joueur de la ligue pour la semaine à venir (OPT-01), et son écart-type (OPT-06).
 
 À ne pas confondre avec projection.py (US-10), qui projette les points par match de la saison suivante.
 
@@ -30,6 +30,19 @@ de 5 points de la moyenne saison, suivre la forme fait plus d'erreur que l'ignor
 forme (0,1) pour la combinaison demandée, à un coût quasi nul (+0,01 point) ; le tableau des poids est affiché à
 chaque exécution pour revoir ce choix quand la saison avance.
 
+Écart-type hebdomadaire de chaque joueur (OPT-06, pour le mode « victoire max » de l'optimiseur) :
+    variance de position = variance intra-joueur poolée des joueurs des rosters de cette position
+                           (Σ (n−1)·s² / Σ (n−1), joueurs avec au moins 2 matchs) : la dispersion d'un joueur
+                           autour de sa propre moyenne, pas l'écart entre bons et mauvais joueurs de la position
+    variance du joueur   = ((n − 1) · s² + K · variance de position) / ((n − 1) + K)
+    écart-type           = √(variance du joueur)
+avec s² la variance de ses n matchs joués (0 s'il n'en a qu'un) : un joueur avec peu de matchs reste près de sa
+position. K = PSEUDO_MATCHS = 8 : sur les semaines 4 à 13, c'est la valeur qui rend le mieux compte de l'écart
+réel entre points et projection (log-vraisemblance normale, joueurs des rosters). La courbe est très plate entre
+6 et 20 : la variance propre d'un joueur sur une douzaine de matchs prédit mal sa variance future, il faut
+emprunter beaucoup à la position. Le tableau est réaffiché à chaque exécution. Les écarts-types par position vont
+dans data/processed/ecarts_types_positions.csv (pour les joueurs sans aucun match).
+
 Limites : la projection ne sait pas si le joueur jouera (blessure, bye) : la colonne absent_derniere_semaine le
 signale. Elle ignore l'adversaire, le rôle et les coéquipiers blessés. Un joueur avec 1 ou 2 matchs a une moyenne
 saison égale à sa moyenne récente, très instable.
@@ -44,6 +57,9 @@ from rapport import MOI, POSITIONS
 from war import SORTIE as WAR_HEBDO
 
 SORTIE = Path("data/processed/projections_semaine.csv")
+SORTIE_POSITIONS = Path("data/processed/ecarts_types_positions.csv")
+PSEUDO_MATCHS = 8  # poids (en matchs) de la variance de position dans l'écart-type d'un joueur
+PSEUDO_TESTES = [1, 2, 4, 6, 8, 12, 20, 50]
 POIDS_RECENT = 0.1  # part de la moyenne des 3 derniers matchs ; le reste va à la moyenne saison
 DERNIERS_MATCHS = 3
 POIDS_TESTES = [0.0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
@@ -64,6 +80,46 @@ def moyennes_avant(joues: pd.DataFrame, semaine: int) -> pd.DataFrame:
 
 def projeter(moyennes: pd.DataFrame, poids: float = POIDS_RECENT) -> pd.Series:
     return poids * moyennes["moy_recente"] + (1 - poids) * moyennes["moy_saison"]
+
+
+def variance_position(joues: pd.DataFrame) -> pd.Series:
+    """Variance intra-joueur poolée par position : Σ (n−1)·s² / Σ (n−1) sur les joueurs d'au moins 2 matchs."""
+    par_joueur = joues.groupby(["position", "nom"])["points"]
+    n, variance = par_joueur.size(), par_joueur.var(ddof=1)
+    garde = n >= 2
+    ddl = (n[garde] - 1).groupby("position").sum()
+    return (variance[garde] * (n[garde] - 1)).groupby("position").sum() / ddl
+
+
+def ecarts_types_avant(joues: pd.DataFrame, rosters: pd.DataFrame, semaine: int,
+                       pseudo: float = PSEUDO_MATCHS) -> tuple[pd.Series, pd.Series]:
+    """Écart-type hebdomadaire de chaque joueur (rétréci vers sa position) et écart-type de chaque position, avec
+    les seuls matchs joués avant `semaine`. La variance de position vient des joueurs des rosters."""
+    var_position = variance_position(rosters[rosters["semaine"] < semaine])
+    passe = joues[joues["semaine"] < semaine]
+    par_joueur = passe.groupby("nom")
+    ddl = par_joueur.size() - 1
+    variance = par_joueur["points"].var(ddof=1).fillna(0.0)
+    vp = par_joueur["position"].last().map(var_position)
+    return np.sqrt((ddl * variance + pseudo * vp) / (ddl + pseudo)), np.sqrt(var_position)
+
+
+def vraisemblance(joues: pd.DataFrame, rosters: pd.DataFrame, pseudo: float) -> tuple[float, float]:
+    """Log-vraisemblance normale moyenne des points réels (joueurs des rosters, semaines 4 et suivantes) sachant
+    projection et écart-type d'avant la semaine, et part des matchs à moins d'un écart-type de la projection."""
+    lv, dedans = [], []
+    for semaine in sorted(rosters["semaine"].unique()):
+        if semaine < 4:
+            continue
+        m = moyennes_avant(joues, semaine)
+        sigma = ecarts_types_avant(joues, rosters, semaine, pseudo)[0]
+        reels = rosters[rosters["semaine"] == semaine].set_index("nom")["points"]
+        t = pd.DataFrame({"points": reels, "projection": projeter(m), "sigma": sigma}).dropna()
+        t = t[t["sigma"] > 0]
+        z = (t["points"] - t["projection"]) / t["sigma"]
+        lv += list(-np.log(t["sigma"] * np.sqrt(2 * np.pi)) - z ** 2 / 2)
+        dedans += list(z.abs() < 1)
+    return float(np.mean(lv)), float(np.mean(dedans))
 
 
 def test_passe(joues: pd.DataFrame) -> pd.DataFrame:
@@ -106,10 +162,18 @@ def main():
           f"erreur {erreur(ecart, 0.0):.2f} avec la moyenne saison seule, {erreur(ecart, 1.0):.2f} avec la forme "
           f"récente seule.")
 
+    rosters = joues[joues["equipe_fantasy"] != AGENTS_LIBRES]
+    print(f"\nÉcart-type hebdomadaire (OPT-06) : poids de la variance de position, en pseudo-matchs. Semaines 4 à "
+          f"{derniere}, joueurs des rosters ; une part à moins d'un écart-type proche de 68 % = bien calibré :")
+    print(pd.DataFrame([{"pseudo_matchs": k, **dict(zip(["log_vraisemblance", "part_a_1_sigma"],
+                                                         vraisemblance(joues, rosters, k)))}
+                        for k in PSEUDO_TESTES]).round(3).to_string(index=False))
+
     # 2. Projection de la semaine à venir, avec toutes les semaines jouées.
     a_venir = derniere + 1
     projections = moyennes_avant(joues, a_venir)
     projections["projection"] = projeter(projections)
+    projections["ecart_type"], ecart_type_position = ecarts_types_avant(joues, rosters, a_venir)
     infos = (hebdo.sort_values("semaine").groupby("nom")
              [["sleeper_id", "position", "equipe_nfl", "equipe_fantasy", "statut"]].last())
     projections = projections.join(infos)
@@ -118,9 +182,12 @@ def main():
                    .assign(semaine=a_venir, sleeper_id=lambda d: d["sleeper_id"].astype("Int64"))
                    .sort_values("projection", ascending=False)
                    [["semaine", "sleeper_id", "nom", "position", "equipe_nfl", "equipe_fantasy", "matchs",
-                     "moy_saison", "moy_recente", "projection", "absent_derniere_semaine"]])
+                     "moy_saison", "moy_recente", "projection", "ecart_type", "absent_derniere_semaine"]])
     SORTIE.parent.mkdir(parents=True, exist_ok=True)
     projections.round(2).to_csv(SORTIE, index=False, encoding="utf-8")
+    ecart_type_position.rename("ecart_type").round(2).to_csv(SORTIE_POSITIONS, index_label="position")
+    print(f"\nÉcart-type hebdomadaire par position (variance intra-joueur poolée) : "
+          + ", ".join(f"{p} {v:.1f}" for p, v in ecart_type_position.items()) + f" → {SORTIE_POSITIONS}")
 
     moi = projections[projections["equipe_fantasy"].str.endswith(f"({MOI})")]
     print(f"\nProjections de la semaine {a_venir}, joueurs d'{MOI} :")

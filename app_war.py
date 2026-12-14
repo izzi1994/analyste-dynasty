@@ -1,5 +1,5 @@
 """Application Streamlit du WAR : classement, WAR par position, évolution semaine par semaine et alertes
-(WAR-05 à WAR-07, WAR-10 à WAR-12), et page « Alignement optimal » (OPT-05).
+(WAR-05 à WAR-07, WAR-10 à WAR-12), et page « Alignement optimal » (OPT-05, victoire max OPT-06).
 
 Utilisation :
     python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
@@ -46,6 +46,10 @@ Choix :
   rouge = sort de l'alignement, vert = entre, bleu = reste titulaire mais change de case. Un titulaire actuel
   exclu (bye, blessé) compte 0 point, comme dans optimiseur.py. Le calcul (API Sleeper, calendrier nflverse) est
   gardé 5 minutes en cache ; le bouton « Actualiser » le relance.
+- Section « Points max ou victoire max » (OPT-06) : côte à côte, l'alignement qui maximise les points projetés et
+  celui qui maximise la probabilité de battre l'adversaire de la semaine (parmi les 20 meilleurs par points), avec
+  la probabilité de victoire de chacun et l'explication de leur différence (optimiseur.explication_victoire). Les
+  joueurs qui ne sont que dans l'un des deux sont surlignés en jaune.
 - Graphique : une semaine bye ou absent n'a pas de WAR ; la courbe est interrompue (trou), sans relier les semaines
   voisines. Le WAR cumulé garde sa valeur pendant l'absence mais n'est pas tracé ces semaines-là : la courbe reprend
   au niveau où elle s'était arrêtée. La survol donne le statut et les points de chaque semaine. La ligne 0 est le
@@ -61,7 +65,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from rapport import MOI
-from optimiseur import A_SURVEILLER, calculer, texte_plan
+from optimiseur import A_SURVEILLER, N_ALIGNEMENTS, calculer, explication_victoire, texte_plan
 from war import MIN_MATCHS_ECART, SORTIE as WAR_HEBDO, mesures_saison
 
 TOUTE_LA_LIGUE = "Toute la ligue"
@@ -605,6 +609,46 @@ def comparaison(r: dict) -> pd.DataFrame:
     return pd.DataFrame(lignes)
 
 
+def section_victoire(r: dict) -> None:
+    """Alignements « points max » et « victoire max » côte à côte, probabilités de victoire et explication."""
+    st.subheader("Points max ou victoire max")
+    if r["victoire"] is None:
+        st.info("Mode victoire max indisponible hors ligne : l'adversaire de la semaine se lit sur l'API Sleeper.")
+        return
+    d, adv, v = r["d"], r["adversaire"], r["victoire"]
+    tableau = v["tableau"]
+    st.caption(f"Adversaire : **{adv['nom']}**, {adv['mu']:.1f} pts projetés (écart-type {adv['variance'] ** 0.5:.1f}), "
+               "en supposant qu'il aligne son meilleur alignement par points.")
+    differents = tableau.iloc[0]["titulaires"] ^ tableau.iloc[v["choix"]]["titulaires"]
+    colonnes = st.columns(2)
+    for col, (titre, case, ordre, ligne) in zip(colonnes, [
+            ("Points max", "case", "ordre", tableau.iloc[0]),
+            ("Victoire max", "case_victoire", "ordre_victoire", tableau.iloc[v["choix"]])]):
+        col.markdown(f"**{titre}**")
+        a, b = col.columns(2)
+        a.metric("Probabilité de victoire", f"{ligne['p_victoire']:.1%}")
+        b.metric("Points projetés", f"{ligne['points']:.1f}", help=f"Écart-type d'équipe {ligne['ecart_type']:.1f}")
+        vue = d[d[case] != ""].sort_values(ordre)[[case, "nom", "projection", "ecart_type"]]
+        jaune = vue.index.isin(list(differents))
+        col.dataframe(
+            vue.style.apply(lambda l: ["background-color: #fff3c4" if jaune[vue.index.get_loc(l.name)] else ""]
+                            * len(l), axis=1),
+            hide_index=True, width="stretch", height=35 * len(vue) + 38,
+            column_config={case: "Case", "nom": "Joueur",
+                           "projection": st.column_config.NumberColumn("Pts", format="%.1f"),
+                           "ecart_type": st.column_config.NumberColumn("σ", format="%.1f",
+                                                                       help="Écart-type hebdomadaire du joueur")})
+    (st.info if v["choix"] == 0 else st.warning)(explication_victoire(r))
+    with st.expander(f"Les {N_ALIGNEMENTS} meilleurs alignements par points et leur probabilité de victoire"):
+        st.dataframe(tableau.drop(columns="titulaires"), hide_index=True, width="stretch",
+                     column_config={"rang": "Rang", "points": st.column_config.NumberColumn("Pts", format="%.1f"),
+                                    "ecart_type": st.column_config.NumberColumn("σ équipe", format="%.1f"),
+                                    "p_victoire": st.column_config.NumberColumn("P(victoire)", format="percent")})
+    st.caption("P(victoire) = Φ((μ izzi − μ adversaire) / √(σ² izzi + σ² adversaire)), scores des joueurs supposés "
+               "indépendants. L'écart-type de chaque joueur est rétréci vers celui de sa position (projections.py) : "
+               "les écarts entre joueurs restent faibles, et les deux modes diffèrent rarement.")
+
+
 def page_alignement():
     st.title(f"Alignement optimal d'{MOI}")
     col_titre, col_bouton = st.columns([5, 1])
@@ -665,6 +709,8 @@ def page_alignement():
     st.caption("Rouge : sort de l'alignement · vert : entre · bleu : reste titulaire mais change de case · "
                "⚠ : Questionable ou Doubtful. Points projetés d'OPT-01 (moyenne saison et forme récente), qui se "
                "trompent de 5 à 7 points en moyenne : un écart de 1 ou 2 points reste un choix serré.")
+
+    section_victoire(r)
 
     douteux = d[(d["case"] != "") & d["blessure"].isin(A_SURVEILLER)].sort_values("ordre")
     if len(douteux):
