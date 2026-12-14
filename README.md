@@ -225,6 +225,20 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
   - **chute** : la moyenne mobile tombe d'au moins 0,10 victoire par match sous la moyenne des matchs précédents
     du joueur.
 
+**Dans le cloud, sans fichiers locaux** (DEP-02). L'application n'a besoin que du dépôt. Les données sont
+séparées en deux :
+- **les saisons passées**, qui ne changent plus : `data/historique.parquet` (2 383 lignes, 60 Ko au lieu de 138 Ko
+  en CSV) est versionné, c'est le seul fichier de `data/` qui l'est ;
+- **la saison en cours**, qui change chaque semaine : au démarrage, `donnees_saison.py` relit la ligue, les
+  alignements, les matchups et la base des joueurs Sleeper, les stats nflverse, puis recalcule le WAR et les
+  projections. Le résultat est gardé une heure (`st.cache_data(ttl=3600)`) et la barre latérale affiche l'heure
+  du dernier chargement. Si les API sont injoignables, l'application garde les derniers fichiers de `data/`.
+
+Temps de chargement initial, mesuré dans une copie du dépôt sans aucune donnée ni cache : **13,5 secondes**
+jusqu'au premier affichage (dont 4,9 s pour les points de chaque semaine et 3,5 s pour les stats nflverse), puis
+0,1 s tant que le cache est valide. Sous les 30 secondes visées, aucune optimisation n'a été nécessaire ; la
+première, si l'hébergeur était plus lent, serait de lire les matchups des semaines en parallèle.
+
 ### Ce que le WAR révèle (semaines 1 à 13 de 2026)
 
 - **Jahmyr Gibbs mène la ligue avec 2,61 victoires.** CeeDee Lamb, d'izzi, est 3ᵉ avec 2,02, sans avoir manqué
@@ -349,7 +363,7 @@ La projection ne sait pas si le joueur jouera : la colonne `absent_derniere_sema
 la dernière semaine. Elle ignore aussi l'adversaire et les changements de rôle.
 
 **La saison précédente, elle, aide beaucoup** (OPT-08). Chaque projection est tirée vers les points par match du
-joueur la saison précédente (`historique.csv`), qui comptent pour 3 matchs : 75 % du poids en semaine 2, 20 % après
+joueur la saison précédente (`data/historique.parquet`), qui comptent pour 3 matchs : 75 % du poids en semaine 2, 20 % après
 12 matchs. Une recrue part du 25e percentile de sa position. L'erreur moyenne passe de 5,59 à 5,29 points, de 6,14 à
 5,38 sur les semaines 2 à 5, et baisse à chaque position. Deux ajustements sont mesurés sur les saisons 2022 à 2025
 (1 066 paires de saisons consécutives), puis vérifiés sur 2026 :
@@ -633,14 +647,15 @@ pip install -r requirements.txt
 pip install -r requirements-notebooks.txt   # en plus, pour exécuter les notebooks
 ```
 
-**Chaîne complète**, dans l'ordre (le dossier `data/` n'est pas versionné, il est recréé par ces commandes) :
+**Chaîne complète**, dans l'ordre (le dossier `data/` n'est pas versionné, sauf `data/historique.parquet` ; le reste
+est recréé par ces commandes) :
 
 ```bash
 # 1. Données
 python collecte.py            # ligue, gérants, rosters → data/raw/
 python collecte_saison.py     # points par semaine, transactions → data/raw/
 python nettoyage.py           # → data/clean/*.parquet
-python historique.py          # 4 saisons NFL au barème de la ligue → data/processed/historique.csv
+python historique.py          # 4 saisons NFL au barème de la ligue → data/historique.parquet (versionné)
 
 # 2. Analyses (notebooks exécutés en ligne de commande, graphiques dans graphiques/)
 jupyter nbconvert --to notebook --execute --inplace pyramide_age.ipynb       # US-07
@@ -678,12 +693,14 @@ python war_references.py      # WAR-02 → data/processed/references_semaines.cs
 python war.py                 # WAR-03, WAR-04 → data/processed/war_hebdo.csv (statut joué / absent / bye),
                               # affiche le top 15, les joueurs d'izzi et les 10 plus grands écarts
 streamlit run app_war.py      # WAR-05 à WAR-07, WAR-10 à WAR-12 → application sur http://localhost:8501
+                              # DEP-02 : recharge elle-même la saison (pas besoin des commandes ci-dessus)
                               # OPT-05, OPT-06 → page « Alignement optimal » sur http://localhost:8501/alignement
 jupyter nbconvert --to notebook --execute --inplace war_vs_valeur.ipynb   # WAR-08 → graphiques/19_war_vs_valeur.png
 python projections.py         # OPT-01, OPT-06, OPT-08 → data/processed/projections_semaine.csv (maison, Sleeper, retenue, écart-type),
                               # ecarts_types_positions.csv, erreur par position et choix du rétrécissement
 python regles_alignement.py   # OPT-02 → data/processed/regles_alignement.json (--api : relit en direct)
 python optimiseur.py          # OPT-03, OPT-04, OPT-06 → exclus, alignement optimal, secours, victoire max, alignement_izzi.csv
+python donnees_saison.py      # DEP-02 : toute la saison en cours depuis les API, avec le temps de chaque étape
 python backtest_optimiseur.py # OPT-07, OPT-08 → data/processed/backtest_optimiseur.csv, graphiques/20_backtest_optimiseur.png
                               # (--hors-ligne : roster de data/raw au lieu de l'API Sleeper)
 ```
@@ -693,6 +710,8 @@ python backtest_optimiseur.py # OPT-07, OPT-08 → data/processed/backtest_optim
 | Fichier | Rôle |
 |---|---|
 | `collecte.py`, `collecte_saison.py`, `nettoyage.py`, `historique.py` | chaîne de données |
+| `data/historique.parquet` | saisons passées au barème de la ligue, seule donnée versionnée |
+| `donnees_saison.py` | saison en cours rechargée depuis les API, avec le WAR et les projections, pour l'application |
 | `projection.py`, `marche.py` | modèle de projection, consensus du marché |
 | `pyramide_age.ipynb`, `statut_equipes.ipynb`, `modele_projection.ipynb`, `valeur_dynasty.ipynb`, `valeur_choix.ipynb` | analyses expliquées pas à pas, avec graphiques et commentaires datés |
 | `prompts/rapport_hebdo.md`, `rapport.py` | gabarit de prompt et construction du contexte |
