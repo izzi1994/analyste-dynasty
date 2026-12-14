@@ -569,6 +569,7 @@ des images. L'identifiant de la ligue est dans `collecte.py` (`LEAGUE_ID`).
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+pip install -r requirements-notebooks.txt   # en plus, pour exécuter les notebooks
 ```
 
 **Chaîne complète**, dans l'ordre (le dossier `data/` n'est pas versionné, il est recréé par ces commandes) :

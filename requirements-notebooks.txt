@@ -1,0 +1,5 @@
+# Pour exécuter les notebooks (jupyter nbconvert --execute), en plus des librairies du projet
+-r requirements.txt
+ipykernel==7.4.0
+nbconvert==7.17.2
+nbformat==5.11.1

@@ -1,12 +1,14 @@
-pandas==3.1.2
-requests==2.34.2
-pyarrow==26.0.1
-plotly==7.2.0
-nbformat==5.11.1
-ipykernel==7.4.0
-kaleido==1.5.2
+# Librairies importées par le code
 nflreadpy==0.1.5
+numpy==2.5.5
+pandas==3.1.2
+plotly==7.2.0
+polars==2.2.0
+requests==2.34.2
 scikit-learn==1.9.1
 scipy==1.18.1
-nbconvert==7.17.2
 streamlit==1.68.0
+
+# Utilisées sans être importées
+kaleido==1.5.2    # export des graphiques plotly en PNG (fig.write_image)
+pyarrow==26.0.1   # lecture et écriture des fichiers .parquet par pandas
