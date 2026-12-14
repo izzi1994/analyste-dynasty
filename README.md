@@ -377,6 +377,47 @@ La page « Alignement optimal » montre les deux alignements côte à côte, ave
 joueurs qui ne figurent que dans l'un des deux en jaune, l'explication, et le tableau des 20 candidats. Hors ligne,
 le mode n'est pas calculé : l'adversaire de la semaine se lit sur Sleeper.
 
+### L'optimiseur face aux vrais choix d'izzi
+
+`backtest_optimiseur.py` (OPT-07) rejoue la saison : pour chaque semaine de 2 à 13, il refait la recommandation de
+l'optimiseur avec les seules informations disponibles avant les matchs, puis la juge sur les vrais points Sleeper,
+face aux titulaires qu'izzi a réellement alignés et au vrai score de l'adversaire. La semaine 1 est sautée : aucun
+match ne la précède.
+
+Ce que l'optimiseur sait avant la semaine t : les projections calculées sur les semaines < t, le roster d'izzi de
+cette semaine-là (matchup Sleeper), les byes, le **rapport officiel de blessures** de la semaine (nflverse, publié
+le vendredi), les joueurs en réserve NFL (IR, PUP, suspendus) et les **inactifs du jour de match**, annoncés
+90 minutes avant chaque coup d'envoi, donc avant que le joueur soit verrouillé dans Sleeper.
+
+| | Gain sur l'alignement réel | Bilan |
+|---|---|---|
+| Titulaires réels d'izzi | — | 9-3 |
+| Optimiseur, inactifs connus | **−27,8 points** (−2,3 par semaine) | 9-3 (1 victoire gagnée, 1 perdue) |
+| Optimiseur, rapport du vendredi seul | −102,6 points | 8-4 |
+| Meilleur alignement a posteriori (avec le futur) | +271,3 points | — |
+
+![Backtest de l'optimiseur : gain cumulé sur l'alignement réel](graphiques/20_backtest_optimiseur.png)
+
+**L'optimiseur ne bat pas le gérant.** Il promettait +123 points projetés sur la saison ; il en perd 28 et ne fait
+mieux que 4 semaines sur 12. Trois raisons :
+- **les débuts de saison** : de la semaine 3 à 5 (−27 points), les projections reposent sur 1 à 3 matchs, et
+  l'optimiseur sort Brock Bowers ou Malik Nabers pour des joueurs moins sûrs ;
+- **le rôle des joueurs** : en semaines 11 et 12, il préfère Jacoby Brissett et Deebo Samuel Sr. à Justin Herbert
+  et Antonio Williams (21 et 22 points) ; le gérant savait des choses que la moyenne saison ignore ;
+- **les inactifs** : sans eux, l'optimiseur aligne 5 joueurs Questionable finalement inactifs (Bowers en semaines
+  11 et 12) à 0 point, et le retard passe de 28 à 103 points. Régler l'alignement après l'annonce des inactifs
+  vaut plus que n'importe quel raffinement de projection.
+
+**Fuites d'information du futur**, listées par le script à chaque exécution :
+1. statuts de blessure Sleeper : ce sont ceux d'aujourd'hui → remplacés par le rapport de la semaine ;
+2. statut « absent » de `war_hebdo.csv` (constaté après le match) → jamais utilisé ;
+3. projections : le script vérifie chaque semaine qu'elles ne dépendent que des semaines précédentes ;
+4. poids de la forme récente (0,1), choisi en voyant toute la saison → sans effet : avec la moyenne saison seule,
+   les alignements sont identiques chaque semaine ;
+5. statut de réserve NFL des effectifs hebdomadaires : date de l'instantané inconnue, une mise en IR postérieure au
+   match est possible (21 exclusions joueur-semaine concernées au plus) ;
+6. taxi squad actuel appliqué à toute la saison (approximation), positions Sleeper actuelles (stables).
+
 ## 6. Décisions et leçons
 
 - **Toujours comparer à une base naïve.** Un modèle n'a d'intérêt que s'il bat la règle la plus simple. Le test se
@@ -458,6 +499,8 @@ le mode n'est pas calculé : l'adversaire de la semaine se lit sur Sleeper.
 4. Mesurer après coup si les échanges recommandés ont réellement amélioré l'équipe.
 5. Calibrer l'incertitude d'équipe du mode victoire max (facteur mesuré de 1,36, ou corrélations entre coéquipiers
    NFL).
+6. Projections plus prudentes en début de saison (rétrécir vers la saison précédente ou la position) et
+   sensibles au rôle (titulaire ou remplaçant de son équipe NFL) : ce sont les deux pertes du backtest d'OPT-07.
 
 ## 8. Comment l'exécuter
 
@@ -521,6 +564,7 @@ python projections.py         # OPT-01, OPT-06 → data/processed/projections_se
                               # ecarts_types_positions.csv, erreur par position et choix du rétrécissement
 python regles_alignement.py   # OPT-02 → data/processed/regles_alignement.json (--api : relit en direct)
 python optimiseur.py          # OPT-03, OPT-04, OPT-06 → exclus, alignement optimal, secours, victoire max, alignement_izzi.csv
+python backtest_optimiseur.py # OPT-07 → data/processed/backtest_optimiseur.csv, graphiques/20_backtest_optimiseur.png
                               # (--hors-ligne : roster de data/raw au lieu de l'API Sleeper)
 ```
 
@@ -544,6 +588,7 @@ python optimiseur.py          # OPT-03, OPT-04, OPT-06 → exclus, alignement op
 | `projections.py` | projection des points de la semaine à venir et son écart-type, testés sur les semaines passées |
 | `regles_alignement.py` | règles d'alignement de la ligue (cases, FLEX, SUPER_FLEX) et positions admises de chaque joueur |
 | `optimiseur.py` | alignement optimal d'izzi pour la semaine à venir, comparé à l'alignement actuel, et mode victoire max face à l'adversaire |
+| `backtest_optimiseur.py` | l'optimiseur rejoué sur la saison sans information du futur, face aux vrais choix d'izzi |
 | `demo_war.md` | texte d'une minute pour présenter le WAR en démo |
 | `graphiques/` | graphiques exportés en PNG |
 
