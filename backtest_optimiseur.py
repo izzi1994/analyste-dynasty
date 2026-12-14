@@ -20,7 +20,8 @@ vraiment passé :
 La semaine 1 est sautée : aucun match de la saison n'est joué avant elle, donc aucune projection.
 
 Ce que l'optimiseur sait avant la semaine t :
-- projections : projections.moyennes_avant / projeter sur les matchs joués des semaines < t (war_hebdo.csv) ;
+- projections : projections.moyennes_avant / projeter sur les matchs joués des semaines < t (war_hebdo.csv),
+  rétrécies vers les points par match de la saison précédente (historique.csv, connue avant la saison) ;
 - roster : les joueurs d'izzi dans le matchup Sleeper de t (le roster au moment des matchs, IR et taxi compris) ;
 - bye : équipe NFL du joueur en t (effectifs hebdomadaires) sans match au calendrier, connu des mois à l'avance ;
 - blessures : rapport officiel nflverse de la semaine t (load_injuries, publié le vendredi, avant les matchs du
@@ -43,7 +44,9 @@ Sources de fuite du futur, et traitement (aussi affichées à l'exécution) :
    saison doit être identique à celle calculée sur les seules semaines < t) ;
 4. réglages choisis sur toute la saison : POIDS_RECENT = 0,1 (OPT-01) a été choisi sur les semaines 2 à 13, donc
    en voyant les semaines rejouées ici → fuite faible, non corrigée : la moyenne saison seule (poids 0) est
-   affichée en comparaison. Les écarts-types d'OPT-06 ne servent pas ici (mode points max seulement) ;
+   affichée en comparaison. De même, le poids de l'a priori (A_PRIORI_MATCHS = 3) a été choisi sur l'erreur de
+   toute la ligue aux semaines 2 à 13 : fuite faible (plateau de 2 à 4 matchs), affichée avec le résultat sans
+   a priori. Les écarts-types d'OPT-06 ne servent pas ici (mode points max seulement) ;
 5. effectifs hebdomadaires : le statut RES de la semaine t peut inclure une mise en IR décidée après le match de t
    (date exacte de l'instantané inconnue) → fuite possible, rare : comptée et affichée ;
 6. taxi squad actuel appliqué à toutes les semaines → approximation (pas une fuite d'information sur les points) ;
@@ -61,7 +64,7 @@ import plotly.graph_objects as go
 
 from equipe import charger_joueurs
 from optimiseur import RESTER, optimiser
-from projections import POIDS_RECENT, moyennes_avant, projeter
+from projections import A_PRIORI_MATCHS, POIDS_RECENT, a_priori_saison_precedente, moyennes_avant, projeter
 from rapport import MOI
 from regles_alignement import ROSTER_JOUEURS, lire_regles, positions_joueur
 from war import SORTIE as WAR_HEBDO
@@ -100,13 +103,14 @@ def semaine_izzi(points: pd.DataFrame, semaine: int, rid: int) -> tuple[pd.DataF
     return moi, float(adv["points_equipe"].iloc[0]), int(adv["roster_id"].iloc[0])
 
 
-def candidats_semaine(moi: pd.DataFrame, semaine: int, joues: pd.DataFrame, ids_hebdo: pd.Series,
+def candidats_semaine(moi: pd.DataFrame, semaine: int, joues: pd.DataFrame,
+                      a_priori: pd.DataFrame | None, ids_hebdo: pd.Series,
                       joueurs_sleeper: dict, effectifs: pd.DataFrame, rapport: pd.Series,
                       calendrier: pd.DataFrame, taxi: set[str], poids: float, inactifs: bool) -> pd.DataFrame:
     """Une ligne par joueur d'izzi en t : positions, projection d'avant t, raison d'être écarté (vide si
     alignable), vrais points et titulaire réel."""
-    moyennes = moyennes_avant(joues, semaine)
-    seul_passe = moyennes_avant(joues[joues["semaine"] < semaine], semaine)  # garde-fou anti-fuite
+    moyennes = moyennes_avant(joues, semaine, a_priori)
+    seul_passe = moyennes_avant(joues[joues["semaine"] < semaine], semaine, a_priori)  # garde-fou anti-fuite
     if not moyennes.equals(seul_passe):
         raise AssertionError(f"semaine {semaine} : la projection dépend de semaines ≥ {semaine}")
     projection = projeter(moyennes, poids).rename(index=ids_hebdo).groupby(level=0).first()
@@ -151,7 +155,7 @@ def rejouer(poids: float, contexte: dict, inactifs: bool = False) -> pd.DataFram
     lignes = []
     for semaine in contexte["semaines"]:
         moi, score_adv, rid_adv = semaine_izzi(contexte["points"], semaine, contexte["rid"])
-        d = candidats_semaine(moi, semaine, contexte["joues"], contexte["ids_hebdo"], contexte["joueurs_sleeper"],
+        d = candidats_semaine(moi, semaine, contexte["joues"], contexte["a_priori"], contexte["ids_hebdo"], contexte["joueurs_sleeper"],
                               contexte["effectifs"], contexte["rapport"], contexte["calendrier"],
                               contexte["taxi"], poids, inactifs)
         recommandes = meilleur(contexte["cases"], d, "projection")
@@ -221,7 +225,8 @@ def main():
     roster = pd.read_csv(ROSTER_JOUEURS, dtype={"player_id": str})
     rid = roster_id_moi()
     semaines = sorted(s for s in points["semaine"].unique() if s >= 2)
-    contexte = {"points": points, "joues": joues, "ids_hebdo": ids_hebdo, "joueurs_sleeper": charger_joueurs(),
+    contexte = {"points": points, "joues": joues, "a_priori": a_priori_saison_precedente(hebdo)[0],
+                "ids_hebdo": ids_hebdo, "joueurs_sleeper": charger_joueurs(),
                 "effectifs": effectifs, "rapport": rapport, "calendrier": calendrier, "rid": rid,
                 "taxi": set(roster.loc[(roster["roster_id"] == rid) & (roster["statut"] == "taxi"), "player_id"]),
                 "cases": lire_regles()["cases"], "semaines": semaines}
@@ -229,6 +234,7 @@ def main():
     b = rejouer(POIDS_RECENT, contexte, inactifs=True)
     vendredi = rejouer(POIDS_RECENT, contexte, inactifs=False)
     naif = rejouer(0.0, contexte, inactifs=True)
+    sans_a_priori = rejouer(POIDS_RECENT, {**contexte, "a_priori": None}, inactifs=True)
 
     print(f"Backtest de l'optimiseur d'{MOI}, semaines {semaines[0]} à {semaines[-1]} de {saison} "
           "(semaine 1 sautée : aucune donnée avant elle).\n")
@@ -242,6 +248,8 @@ def main():
           f"seule : gain {naif['gain'].sum():+.1f} pts au lieu de {b['gain'].sum():+.1f}"
           + (" (mêmes alignements chaque semaine : la fuite est sans effet)"
              if (naif["entrent"] == b["entrent"]).all() and (naif["sortent"] == b["sortent"]).all() else ""))
+    print(f"  4 bis. A_PRIORI_MATCHS = {A_PRIORI_MATCHS} choisi sur l'erreur de toute la ligue aux mêmes semaines → "
+          f"fuite faible ; sans a priori : {bilan(sans_a_priori)}")
     print(f"  5. statut RES des effectifs (instantané de date inconnue) : {b['ecartes_res'].sum()} exclusions "
           "joueur-semaine, dont certaines peuvent être postérieures au match")
     print("  6. taxi squad actuel appliqué à toutes les semaines (approximation) ; 7. positions Sleeper actuelles "
