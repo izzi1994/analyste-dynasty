@@ -239,6 +239,12 @@ jusqu'au premier affichage (dont 4,9 s pour les points de chaque semaine et 3,5 
 0,1 s tant que le cache est valide. Sous les 30 secondes visées, aucune optimisation n'a été nécessaire ; la
 première, si l'hébergeur était plus lent, serait de lire les matchups des semaines en parallèle.
 
+**Mettre à jour à la demande** (DEP-04). Un bouton « Mettre à jour les données », dans la barre latérale de chaque
+page, vide le cache et recharge la saison sans attendre l'heure, par exemple juste avant de fixer son alignement.
+Il refuse une mise à jour moins de 5 minutes après la précédente, pour ménager les API ; un indicateur de
+chargement affiche le temps écoulé. Toutes les heures sont affichées en heure de l'Est (America/Toronto), alors
+que le serveur, dans le cloud, est en UTC.
+
 ### Ce que le WAR révèle (semaines 1 à 13 de 2026)
 
 - **Jahmyr Gibbs mène la ligue avec 2,61 victoires.** CeeDee Lamb, d'izzi, est 3ᵉ avec 2,02, sans avoir manqué
