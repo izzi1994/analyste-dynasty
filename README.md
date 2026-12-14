@@ -7,6 +7,9 @@ statistique simple, un rapport hebdomadaire rédigé par une IA générative et 
 Le domaine est un loisir, mais le problème est celui de beaucoup d'organisations : **décider sous incertitude, avec
 des données dispersées, et pouvoir faire confiance à un texte produit par une IA.**
 
+**Application en ligne : [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app)** : le WAR de chaque joueur de la ligue et
+l'alignement optimal de la semaine, avec les données Sleeper du jour.
+
 ---
 
 ## 1. Le problème
@@ -201,6 +204,8 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
    Leur écart (WAR par match × absences) donne les victoires perdues à cause des absences.
 
 ### L'application
+
+En ligne : **[appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app)** (Streamlit Community Cloud).
 
 `app_war.py` (Streamlit, WAR-05 à WAR-07, WAR-10 à WAR-12) met ces résultats à portée de clic :
 - **filtres** : positions, équipe de la ligue (izzi par défaut, ou toute la ligue) et recherche par nom ;
@@ -667,7 +672,7 @@ pip install -r requirements.txt
 pip install -r requirements-notebooks.txt   # en plus, pour exécuter les notebooks
 ```
 
-**Déployer sur Streamlit Community Cloud** (DEP-05). Dépôt `izzi1994/analyste-dynasty`, branche `main`, fichier
+**Déployer sur Streamlit Community Cloud** (DEP-05), déjà fait : [application en ligne](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app). Dépôt `izzi1994/analyste-dynasty`, branche `main`, fichier
 principal `app_war.py` (à la racine), et dans les réglages avancés **Python 3.12** (version locale : 3.12.9).
 `requirements.txt` suffit : aucune clé ni aucun secret n'est nécessaire, et l'application recrée elle-même ses
 données au démarrage (`data/historique.parquet` est le seul fichier de données versionné). Vérifié dans un clone
