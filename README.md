@@ -667,6 +667,12 @@ pip install -r requirements.txt
 pip install -r requirements-notebooks.txt   # en plus, pour exécuter les notebooks
 ```
 
+**Déployer sur Streamlit Community Cloud** (DEP-05). Dépôt `izzi1994/analyste-dynasty`, branche `main`, fichier
+principal `app_war.py` (à la racine), et dans les réglages avancés **Python 3.12** (version locale : 3.12.9).
+`requirements.txt` suffit : aucune clé ni aucun secret n'est nécessaire, et l'application recrée elle-même ses
+données au démarrage (`data/historique.parquet` est le seul fichier de données versionné). Vérifié dans un clone
+neuf du dépôt, avec un environnement neuf et un serveur à l'heure UTC.
+
 **Chaîne complète**, dans l'ordre (le dossier `data/` n'est pas versionné, sauf `data/historique.parquet` ; le reste
 est recréé par ces commandes) :
 
