@@ -245,6 +245,12 @@ Il refuse une mise à jour moins de 5 minutes après la précédente, pour ména
 chargement affiche le temps écoulé. Toutes les heures sont affichées en heure de l'Est (America/Toronto), alors
 que le serveur, dans le cloud, est en UTC.
 
+Les statuts de blessure suivent la même mise à jour : ils sont lus dans les projections Sleeper, retéléchargées à
+chaque calcul de l'optimiseur, et non plus dans la base des joueurs, que Sleeper demande de ne lire qu'une fois par
+jour. Un joueur déclaré Out le dimanche matin est donc écarté dès le clic suivant. Les 351 joueurs QB, RB, WR et TE
+des rosters de la ligue figurent tous dans les projections ; la base ne sert plus qu'en secours (joueur absent des
+projections, Sleeper injoignable), et la page indique la source du statut.
+
 ### Ce que le WAR révèle (semaines 1 à 13 de 2026)
 
 - **Jahmyr Gibbs mène la ligue avec 2,61 victoires.** CeeDee Lamb, d'izzi, est 3ᵉ avec 2,02, sans avoir manqué
@@ -435,7 +441,8 @@ recevant un joueur admis et chaque joueur au plus une case. C'est un problème d
 (algorithme hongrois de `scipy`) : un remplissage case par case peut se tromper avec les FLEX et la SUPER_FLEX.
 Le roster est lu en direct sur Sleeper. Sont exclus avant l'optimisation, et listés avec leur raison, les joueurs
 dont l'équipe est en bye (calendrier nflverse), les blessés Out, IR, suspendus, PUP, non disponibles ou en protocole
-Covid (champ `injury_status` de la base Sleeper, retéléchargée si elle a plus de 24 h), et ceux en IR ou dans le taxi du roster. Les Questionable et
+Covid (champ `injury_status` lu dans les projections Sleeper, relues à chaque calcul ; la base des joueurs,
+retéléchargée une fois par jour, sert de secours), et ceux en IR ou dans le taxi du roster. Les Questionable et
 Doubtful restent alignables, avec un avertissement et un plan de secours : l'optimisation est relancée sans eux, et
 le plan dit qui entre du banc et quel titulaire change de case. Un simple échange dans la même case ne suffit pas :
 sans WR disponible sur le banc, le secours d'un WR passe par Malik Nabers, qui glisse de la FLEX en WR, Tyler Warren
