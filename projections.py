@@ -37,10 +37,11 @@ chaque exécution pour revoir ce choix quand la saison avance.
     variance du joueur   = ((n − 1) · s² + K · variance de position) / ((n − 1) + K)
     écart-type           = √(variance du joueur)
 avec s² la variance de ses n matchs joués (0 s'il n'en a qu'un) : un joueur avec peu de matchs reste près de sa
-position. K = PSEUDO_MATCHS = 8 : sur les semaines 4 à 13, c'est la valeur qui rend le mieux compte de l'écart
-réel entre points et projection (log-vraisemblance normale, joueurs des rosters). La courbe est très plate entre
-6 et 20 : la variance propre d'un joueur sur une douzaine de matchs prédit mal sa variance future, il faut
-emprunter beaucoup à la position. Le tableau est réaffiché à chaque exécution. Les écarts-types par position vont
+position. K = PSEUDO_MATCHS = 8 : sur les semaines 4 à 13, la log-vraisemblance normale de l'écart réel entre
+points et projection (joueurs des rosters) forme un plateau de 8 à 20 (−3,395 à −3,394, contre −3,485 avec 1) ;
+8 est la plus petite valeur du plateau, celle qui garde le plus de l'écart-type propre du joueur. La variance
+propre d'un joueur sur une douzaine de matchs prédit mal sa variance future : il faut emprunter beaucoup à la
+position. Le tableau est réaffiché à chaque exécution. Les écarts-types par position vont
 dans data/processed/ecarts_types_positions.csv (pour les joueurs sans aucun match).
 
 Limites : la projection ne sait pas si le joueur jouera (blessure, bye) : la colonne absent_derniere_semaine le
