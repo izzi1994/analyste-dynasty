@@ -1,10 +1,21 @@
-"""Projection des points de chaque joueur de la ligue pour la semaine à venir (OPT-01), et son écart-type (OPT-06).
+"""Projection des points de chaque joueur de la ligue pour la semaine à venir (OPT-01), son écart-type (OPT-06),
+et la projection Sleeper qui la remplace (OPT-08).
+
+Depuis OPT-08, la projection utilisée par l'optimiseur est celle de Sleeper (Rotowire), recalculée au barème de la
+ligue (projections_sleeper.py) : sur les semaines 2 à 13 de 2026, son erreur moyenne est de 5,01 points contre 5,29
+pour la projection maison décrite ci-dessous, meilleure à chaque position (QB 5,75 contre 6,71), et l'optimiseur
+qui l'utilise bat les vrais choix d'izzi dans le backtest d'OPT-07 (+22,7 points, 10-2 au lieu de 9-3) alors que
+la projection maison perdait 38,8 points. Elle suit ce qu'aucune moyenne de points passés ne voit : actualité,
+rôle, inactifs. Mélanger les deux n'apporte rien (5,00 avec 75 % Sleeper). La projection maison reste calculée,
+affichée en comparaison et utilisée en secours (Sleeper injoignable, joueur absent des projections Sleeper) ; les
+écarts-types restent ceux de la projection maison (Sleeper n'en donne pas).
 
 À ne pas confondre avec projection.py (US-10), qui projette les points par match de la saison suivante.
 
 Utilisation :
     python projections.py
-    → data/processed/projections_semaine.csv  (une ligne par joueur : projection de la semaine à venir)
+    → data/processed/projections_semaine.csv  (une ligne par joueur : projection maison, projection Sleeper, et
+      projection retenue = Sleeper si disponible, sinon maison ; colonne source)
     → affiche l'erreur de la méthode sur les semaines passées, par position, avec et sans a priori et face à la base
       naïve, l'erreur selon le poids de l'a priori et de la forme récente, et les projections des joueurs d'izzi
 
@@ -91,6 +102,7 @@ import numpy as np
 import pandas as pd
 
 from equipe import charger_joueurs
+from projections_sleeper import bareme, points_projetes
 from rapport import MOI, POSITIONS
 from war import SORTIE as WAR_HEBDO
 
@@ -244,6 +256,33 @@ def erreur(test: pd.DataFrame, poids: float, k: float = A_PRIORI_MATCHS) -> floa
     return float((test["points"] - projeter(test, poids, k)).abs().mean())
 
 
+def comparer_sleeper(test: pd.DataFrame, hebdo: pd.DataFrame, saison: int) -> None:
+    """Erreur de la projection maison et de la projection Sleeper sur les mêmes joueurs-semaines du test."""
+    regles = bareme()
+    ids = (hebdo.dropna(subset=["sleeper_id"]).drop_duplicates("nom").set_index("nom")["sleeper_id"]
+           .astype("int64").astype(str))
+    sleeper = pd.concat({t: points_projetes(saison, t, regles=regles) for t in sorted(test["semaine"].unique())})
+    t = test.assign(maison=projeter(test), sleeper_id=test["nom"].map(ids))
+    t["sleeper"] = [sleeper.get((s, pid), np.nan) for s, pid in zip(t["semaine"], t["sleeper_id"])]
+    couverts = t.dropna(subset=["sleeper"])
+    lignes = []
+    for position, g in [*couverts.groupby("position")] + [("Toutes", couverts)]:
+        ligne = {"position": position, "projections": len(g)}
+        for source in ["maison", "sleeper"]:
+            e = g["points"] - g[source]
+            ligne |= {f"mae_{source}": e.abs().mean(), f"rmse_{source}": np.sqrt((e ** 2).mean()),
+                      f"biais_{source}": e.mean()}
+        lignes.append(ligne)
+    print(f"\nProjection maison face à la projection Sleeper (Rotowire, barème de la ligue), mêmes joueurs-semaines "
+          f"({len(couverts)} sur {len(t)} couverts par Sleeper) :")
+    print(pd.DataFrame(lignes).set_index("position").reindex(POSITIONS + ["Toutes"]).round(2).to_string())
+    debut = couverts["semaine"] <= 5
+    print("Semaines 2 à 5 : " + " · ".join(f"{s} {(couverts.loc[debut, 'points'] - couverts.loc[debut, s]).abs().mean():.2f}"
+                                          for s in ["maison", "sleeper"])
+          + " ; mélange 75 % Sleeper, toutes semaines : "
+          + f"{(couverts['points'] - 0.75 * couverts['sleeper'] - 0.25 * couverts['maison']).abs().mean():.2f}")
+
+
 def main():
     hebdo = pd.read_csv(WAR_HEBDO)
     joues = hebdo[hebdo["statut"] == "joué"]
@@ -301,6 +340,8 @@ def main():
           f"poids de l'a priori × {FACTEUR_CHANGEMENT:.2f} après un changement d'équipe). Biais = réel − projection :")
     print(pd.DataFrame(lignes).set_index("groupe").round(3).to_string())
 
+    comparer_sleeper(test, hebdo, precedente + 1)
+
     print("\nErreur selon le poids de la moyenne des 3 derniers matchs (toutes positions, avec a priori) :")
     print(pd.DataFrame({"poids_recent": POIDS_TESTES,
                         "erreur": [erreur(test, p) for p in POIDS_TESTES]}).round(3).to_string(index=False))
@@ -319,18 +360,27 @@ def main():
     # 2. Projection de la semaine à venir, avec toutes les semaines jouées.
     a_venir = derniere + 1
     projections = moyennes_avant(joues, a_venir, a_priori)
-    projections["projection"] = projeter(projections)
+    projections["projection_maison"] = projeter(projections)
     projections["ecart_type"], ecart_type_position = ecarts_types_avant(joues, rosters, a_venir)
     infos = (hebdo.sort_values("semaine").groupby("nom")
              [["sleeper_id", "position", "equipe_nfl", "equipe_fantasy", "statut"]].last())
     projections = projections.join(infos)
+    ids = projections["sleeper_id"].dropna().astype("int64").astype(str)
+    try:
+        sleeper = points_projetes(precedente + 1, a_venir, rafraichir=True)
+        projections["projection_sleeper"] = ids.map(sleeper).reindex(projections.index)
+    except Exception as erreur_sleeper:  # API injoignable : la projection maison sert pour tous
+        print(f"\n⚠ Projections Sleeper indisponibles ({erreur_sleeper}) : projection maison pour tous.")
+        projections["projection_sleeper"] = np.nan
+    projections["source"] = np.where(projections["projection_sleeper"].notna(), "sleeper", "maison")
+    projections["projection"] = projections["projection_sleeper"].fillna(projections["projection_maison"])
     projections["absent_derniere_semaine"] = projections["statut"] == "absent"
     projections = (projections.reset_index()
                    .assign(semaine=a_venir, sleeper_id=lambda d: d["sleeper_id"].astype("Int64"))
                    .sort_values("projection", ascending=False)
                    [["semaine", "sleeper_id", "nom", "position", "equipe_nfl", "equipe_fantasy", "matchs",
-                     "moy_saison", "moy_recente", "a_priori", "deuxieme_annee", "change_equipe", "projection", "ecart_type",
-                     "absent_derniere_semaine"]])
+                     "moy_saison", "moy_recente", "a_priori", "deuxieme_annee", "change_equipe", "projection_maison",
+                     "projection_sleeper", "projection", "source", "ecart_type", "absent_derniere_semaine"]])
     SORTIE.parent.mkdir(parents=True, exist_ok=True)
     projections.round(2).to_csv(SORTIE, index=False, encoding="utf-8")
     ecart_type_position.rename("ecart_type").round(2).to_csv(SORTIE_POSITIONS, index_label="position")
@@ -340,6 +390,7 @@ def main():
     moi = projections[projections["equipe_fantasy"].str.endswith(f"({MOI})")]
     print(f"\nProjections de la semaine {a_venir}, joueurs d'{MOI} :")
     print(moi.drop(columns=["semaine", "sleeper_id", "equipe_fantasy"]).round(1).to_string(index=False))
+    print(f"Source de la projection retenue : {projections['source'].value_counts().to_dict()}")
     print(f"\n{len(projections)} joueurs projetés ({(projections['equipe_fantasy'] != AGENTS_LIBRES).sum()} dans "
           f"les rosters) → {SORTIE}")
 

@@ -1,10 +1,10 @@
-"""Backtest de l'optimiseur d'alignement sur la saison d'izzi (OPT-07).
+"""Backtest de l'optimiseur d'alignement sur la saison d'izzi (OPT-07, projections Sleeper OPT-08).
 
 Utilisation :
     python backtest_optimiseur.py
     → data/processed/backtest_optimiseur.csv  (une ligne par semaine)
-    → graphiques/20_backtest_optimiseur.png    (gain cumulé en points des deux scénarios, victoires gagnées ou
-                                                 perdues marquées)
+    → graphiques/20_backtest_optimiseur.png    (gain cumulé en points, projections Sleeper et projection maison,
+                                                 victoires gagnées ou perdues marquées)
     → affiche les sources de fuite et comment chacune est traitée, le tableau semaine par semaine, le gain total
       et le bilan en victoires
 
@@ -20,8 +20,12 @@ vraiment passé :
 La semaine 1 est sautée : aucun match de la saison n'est joué avant elle, donc aucune projection.
 
 Ce que l'optimiseur sait avant la semaine t :
-- projections : projections.moyennes_avant / projeter sur les matchs joués des semaines < t (war_hebdo.csv),
-  rétrécies vers les points par match de la saison précédente (historique.csv, connue avant la saison) ;
+- projections (scénario principal, OPT-08) : celles de Sleeper pour la semaine t, au barème de la ligue
+  (projections_sleeper.py, cache data/raw/projections_sleeper/) ; un joueur absent des projections Sleeper prend
+  la projection maison ;
+- projection maison (comparaison) : projections.moyennes_avant / projeter sur les matchs joués des semaines < t
+  (war_hebdo.csv), rétrécies vers les points par match de la saison précédente (historique.csv, connue avant la
+  saison) ;
 - roster : les joueurs d'izzi dans le matchup Sleeper de t (le roster au moment des matchs, IR et taxi compris) ;
 - bye : équipe NFL du joueur en t (effectifs hebdomadaires) sans match au calendrier, connu des mois à l'avance ;
 - blessures : rapport officiel nflverse de la semaine t (load_injuries, publié le vendredi, avant les matchs du
@@ -51,6 +55,10 @@ Sources de fuite du futur, et traitement (aussi affichées à l'exécution) :
    (date exacte de l'instantané inconnue) → fuite possible, rare : comptée et affichée ;
 6. taxi squad actuel appliqué à toutes les semaines → approximation (pas une fuite d'information sur les points) ;
 7. positions Sleeper actuelles (fantasy_positions) → stables, fuite négligeable.
+8. projections Sleeper des semaines passées : horodatées environ 35 h après le coup d'envoi ; vérifié qu'elles ne
+   sont pas recalées sur les résultats (projections_sleeper.py). Elles intègrent déjà les inactifs du jour de
+   match : le scénario « vendredi seul » ne change rien avec elles. En usage réel, il faut lancer l'optimiseur
+   près du coup d'envoi pour disposer de la même information.
 Le « maximum possible » (meilleur alignement avec les vrais points) est affiché pour situer le résultat : il
 utilise le futur par définition et ne sert à aucune décision.
 """
@@ -64,6 +72,7 @@ import plotly.graph_objects as go
 
 from equipe import charger_joueurs
 from optimiseur import RESTER, optimiser
+from projections_sleeper import bareme, points_projetes
 from projections import A_PRIORI_MATCHS, POIDS_RECENT, a_priori_saison_precedente, moyennes_avant, projeter
 from rapport import MOI
 from regles_alignement import ROSTER_JOUEURS, lire_regles, positions_joueur
@@ -106,9 +115,10 @@ def semaine_izzi(points: pd.DataFrame, semaine: int, rid: int) -> tuple[pd.DataF
 def candidats_semaine(moi: pd.DataFrame, semaine: int, joues: pd.DataFrame,
                       a_priori: pd.DataFrame | None, ids_hebdo: pd.Series,
                       joueurs_sleeper: dict, effectifs: pd.DataFrame, rapport: pd.Series,
-                      calendrier: pd.DataFrame, taxi: set[str], poids: float, inactifs: bool) -> pd.DataFrame:
-    """Une ligne par joueur d'izzi en t : positions, projection d'avant t, raison d'être écarté (vide si
-    alignable), vrais points et titulaire réel."""
+                      calendrier: pd.DataFrame, taxi: set[str], poids: float, inactifs: bool,
+                      sleeper: pd.Series | None = None) -> pd.DataFrame:
+    """Une ligne par joueur d'izzi en t : positions, projection d'avant t (Sleeper si `sleeper` est fourni et
+    projette le joueur, sinon maison), raison d'être écarté (vide si alignable), vrais points et titulaire réel."""
     moyennes = moyennes_avant(joues, semaine, a_priori)
     seul_passe = moyennes_avant(joues[joues["semaine"] < semaine], semaine, a_priori)  # garde-fou anti-fuite
     if not moyennes.equals(seul_passe):
@@ -142,6 +152,8 @@ def candidats_semaine(moi: pd.DataFrame, semaine: int, joues: pd.DataFrame,
                        "points": float(j["points"]), "titulaire_reel": bool(j["titulaire"])})
     d = pd.DataFrame(lignes)
     d["projection"] = d["projection"].fillna(0.0)
+    if sleeper is not None:
+        d["projection"] = d["sleeper_id"].map(sleeper).fillna(d["projection"])
     return d
 
 
@@ -151,13 +163,15 @@ def meilleur(cases: list[dict], d: pd.DataFrame, colonne: str) -> pd.Index:
     return optimiser(cases, dd).index
 
 
-def rejouer(poids: float, contexte: dict, inactifs: bool = False) -> pd.DataFrame:
+def rejouer(poids: float, contexte: dict, inactifs: bool = False, source: str = "sleeper") -> pd.DataFrame:
+    """Rejoue chaque semaine. source : « sleeper » (projections Sleeper, maison en secours) ou « maison »."""
     lignes = []
     for semaine in contexte["semaines"]:
         moi, score_adv, rid_adv = semaine_izzi(contexte["points"], semaine, contexte["rid"])
         d = candidats_semaine(moi, semaine, contexte["joues"], contexte["a_priori"], contexte["ids_hebdo"], contexte["joueurs_sleeper"],
                               contexte["effectifs"], contexte["rapport"], contexte["calendrier"],
-                              contexte["taxi"], poids, inactifs)
+                              contexte["taxi"], poids, inactifs,
+                              contexte["sleeper"][semaine] if source == "sleeper" else None)
         recommandes = meilleur(contexte["cases"], d, "projection")
         reels = d[d["titulaire_reel"]]
         oracle = meilleur(contexte["cases"], d.assign(ecarte=""), "points")  # a posteriori, pour situer
@@ -182,17 +196,17 @@ def rejouer(poids: float, contexte: dict, inactifs: bool = False) -> pd.DataFram
     return pd.DataFrame(lignes)
 
 
-def graphique(b: pd.DataFrame, vendredi: pd.DataFrame) -> go.Figure:
-    """Gain de chaque semaine (barres) et gain cumulé (ligne) du scénario principal, gain cumulé du scénario
-    « vendredi » en pointillé, victoires gagnées ou perdues annotées."""
+def graphique(b: pd.DataFrame, maison: pd.DataFrame) -> go.Figure:
+    """Gain de chaque semaine (barres) et gain cumulé (ligne) du scénario principal (projections Sleeper), gain
+    cumulé avec la projection maison en pointillé, victoires gagnées ou perdues annotées."""
     cumul = b["gain"].cumsum()
     fig = go.Figure()
     fig.add_bar(x=b["semaine"], y=b["gain"], name="Gain de la semaine",
                 marker_color=np.where(b["gain"] >= 0, "#9fd3b0", "#f2a7a3"))
-    fig.add_scatter(x=b["semaine"], y=cumul, mode="lines+markers", name="Gain cumulé (inactifs connus)",
+    fig.add_scatter(x=b["semaine"], y=cumul, mode="lines+markers", name="Gain cumulé (projections Sleeper)",
                     line=dict(color="#2a6fb0", width=3))
-    fig.add_scatter(x=vendredi["semaine"], y=vendredi["gain"].cumsum(), mode="lines",
-                    name="Gain cumulé (rapport du vendredi seul)", line=dict(color="#7f7f7f", width=2, dash="dash"))
+    fig.add_scatter(x=maison["semaine"], y=maison["gain"].cumsum(), mode="lines",
+                    name="Gain cumulé (projection maison)", line=dict(color="#7f7f7f", width=2, dash="dash"))
     for i, l in b[b["bilan"] != ""].iterrows():
         gagnee = l["bilan"] == "gagnée"
         fig.add_annotation(x=l["semaine"], y=cumul[i], text="victoire gagnée" if gagnee else "victoire perdue",
@@ -230,11 +244,14 @@ def main():
                 "effectifs": effectifs, "rapport": rapport, "calendrier": calendrier, "rid": rid,
                 "taxi": set(roster.loc[(roster["roster_id"] == rid) & (roster["statut"] == "taxi"), "player_id"]),
                 "cases": lire_regles()["cases"], "semaines": semaines}
+    regles = bareme()
+    contexte["sleeper"] = {t: points_projetes(saison, t, regles=regles) for t in semaines}
 
     b = rejouer(POIDS_RECENT, contexte, inactifs=True)
     vendredi = rejouer(POIDS_RECENT, contexte, inactifs=False)
-    naif = rejouer(0.0, contexte, inactifs=True)
-    sans_a_priori = rejouer(POIDS_RECENT, {**contexte, "a_priori": None}, inactifs=True)
+    maison = rejouer(POIDS_RECENT, contexte, inactifs=True, source="maison")
+    naif = rejouer(0.0, contexte, inactifs=True, source="maison")
+    sans_a_priori = rejouer(POIDS_RECENT, {**contexte, "a_priori": None}, inactifs=True, source="maison")
 
     print(f"Backtest de l'optimiseur d'{MOI}, semaines {semaines[0]} à {semaines[-1]} de {saison} "
           "(semaine 1 sautée : aucune donnée avant elle).\n")
@@ -243,25 +260,28 @@ def main():
           "semaine (vendredi)")
     print("  2. statut « absent » de war_hebdo (constaté après le match) : jamais utilisé ; inactifs INA (publiés "
           "90 min avant chaque match) : utilisés dans le scénario principal")
-    print("  3. projections : semaines < t seulement, contrôlé à chaque semaine → aucune fuite")
-    print(f"  4. POIDS_RECENT = {POIDS_RECENT} choisi sur toute la saison → fuite faible ; avec la moyenne saison "
-          f"seule : gain {naif['gain'].sum():+.1f} pts au lieu de {b['gain'].sum():+.1f}"
+    print("  3. projection maison : semaines < t seulement, contrôlé à chaque semaine → aucune fuite")
+    print(f"  4. POIDS_RECENT = {POIDS_RECENT} choisi sur toute la saison (projection maison) → fuite faible ; avec la "
+          f"moyenne saison seule : gain {naif['gain'].sum():+.1f} pts au lieu de {maison['gain'].sum():+.1f}"
           + (" (mêmes alignements chaque semaine : la fuite est sans effet)"
-             if (naif["entrent"] == b["entrent"]).all() and (naif["sortent"] == b["sortent"]).all() else ""))
+             if (naif["entrent"] == maison["entrent"]).all() and (naif["sortent"] == maison["sortent"]).all() else ""))
     print(f"  4 bis. A_PRIORI_MATCHS = {A_PRIORI_MATCHS} choisi sur l'erreur de toute la ligue aux mêmes semaines → "
           f"fuite faible ; sans a priori : {bilan(sans_a_priori)}")
     print(f"  5. statut RES des effectifs (instantané de date inconnue) : {b['ecartes_res'].sum()} exclusions "
           "joueur-semaine, dont certaines peuvent être postérieures au match")
     print("  6. taxi squad actuel appliqué à toutes les semaines (approximation) ; 7. positions Sleeper actuelles "
-          "(stables)\n")
+          "(stables)")
+    print("  8. projections Sleeper : horodatées ~35 h après le coup d'envoi, mais non recalées sur les résultats "
+          "(vérifié, voir projections_sleeper.py) ; elles intègrent déjà les inactifs du jour de match\n")
 
-    print("Scénario principal (rapport du vendredi + inactifs du jour de match) :")
+    print("Scénario principal (projections Sleeper, rapport du vendredi + inactifs du jour de match) :")
     vue = b[["semaine", "score_adversaire", "points_reels", "points_recommandes", "gain", "maximum_possible",
              "resultat_reel", "resultat_reco", "bilan"]]
     print(vue.round(1).to_string(index=False))
     print(f"\nGain total : {bilan(b)}")
     print(f"Semaines meilleures / pires / égales : {(b['gain'] > 0.005).sum()} / {(b['gain'] < -0.005).sum()} / "
           f"{(b['gain'].abs() <= 0.005).sum()}")
+    print(f"Projection maison (OPT-01, a priori de la saison précédente) : {bilan(maison)}")
     print(f"Rapport du vendredi seul (inactifs inconnus) : {bilan(vendredi)} ; {vendredi['reco_sans_jouer'].sum()} "
           "titulaires recommandés finalement inactifs")
     print(f"Maximum possible a posteriori : {b['maximum_possible'].sum() - b['points_reels'].sum():+.1f} points "
@@ -275,7 +295,7 @@ def main():
     SORTIE.parent.mkdir(parents=True, exist_ok=True)
     b.round(2).to_csv(SORTIE, index=False, encoding="utf-8")
     GRAPHIQUE.parent.mkdir(exist_ok=True)
-    graphique(b, vendredi).write_image(GRAPHIQUE, width=1100, height=550, scale=2)
+    graphique(b, maison).write_image(GRAPHIQUE, width=1100, height=550, scale=2)
     print(f"\n→ {SORTIE}\n→ {GRAPHIQUE}")
 
 

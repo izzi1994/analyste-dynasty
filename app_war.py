@@ -1,5 +1,6 @@
 """Application Streamlit du WAR : classement, WAR par position, évolution semaine par semaine et alertes
-(WAR-05 à WAR-07, WAR-10 à WAR-12), et page « Alignement optimal » (OPT-05, victoire max OPT-06).
+(WAR-05 à WAR-07, WAR-10 à WAR-12), et page « Alignement optimal » (OPT-05, victoire max OPT-06, projections
+Sleeper OPT-08).
 
 Utilisation :
     python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
@@ -667,8 +668,14 @@ def page_alignement():
 
     col_titre.caption(
         f"Semaine {r['semaine']} · roster lu le {r['maj_roster']:%d/%m à %H:%M} ({r['source']}) · statuts de "
-        f"blessure Sleeper du {r['maj_joueurs']:%d/%m à %H:%M} · projections (OPT-01) calculées le "
-        f"{r['maj_projections']:%d/%m à %H:%M} · équipes en bye : {', '.join(sorted(r['bye'])) or 'aucune'}")
+        f"blessure Sleeper du {r['maj_joueurs']:%d/%m à %H:%M} · "
+        + (f"projections Sleeper (barème de la ligue) lues le {r['maj_projections']:%d/%m à %H:%M}"
+           if r["source_projections"]["sleeper"] else
+           f"projections maison du {r['maj_projections']:%d/%m à %H:%M} (Sleeper injoignable)")
+        + f" · équipes en bye : {', '.join(sorted(r['bye'])) or 'aucune'}")
+    if not r["source_projections"]["sleeper"]:
+        st.warning(f"Projections Sleeper indisponibles ({r['source_projections']['erreur']}) : l'optimiseur utilise "
+                   "la projection maison, moins précise (5,3 points d'erreur moyenne contre 5,0).")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Gain projeté", f"{total_recommande - total_actuel:+.1f} pts")
     c2.metric("Alignement actuel", f"{total_actuel:.1f} pts")
@@ -707,8 +714,10 @@ def page_alignement():
         },
     )
     st.caption("Rouge : sort de l'alignement · vert : entre · bleu : reste titulaire mais change de case · "
-               "⚠ : Questionable ou Doubtful. Points projetés d'OPT-01 (moyenne saison et forme récente), qui se "
-               "trompent de 5 à 7 points en moyenne : un écart de 1 ou 2 points reste un choix serré.")
+               "⚠ : Questionable ou Doubtful. Points projetés par Sleeper au barème de la ligue (OPT-08 ; projection "
+               "maison pour un joueur que Sleeper ne projette pas). Ils se trompent de 5 points en moyenne : un écart "
+               "de 1 ou 2 points reste un choix serré. Les projections bougent jusqu'au coup d'envoi : « Actualiser » "
+               "les relit.")
 
     section_victoire(r)
 

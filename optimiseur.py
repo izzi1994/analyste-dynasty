@@ -1,4 +1,5 @@
-"""Optimiseur d'alignement d'izzi pour la semaine à venir (OPT-03, exclusions et secours OPT-04, victoire max OPT-06).
+"""Optimiseur d'alignement d'izzi pour la semaine à venir (OPT-03, exclusions et secours OPT-04, victoire max OPT-06,
+projections Sleeper OPT-08).
 
 Utilisation :
     python optimiseur.py                # roster d'izzi en direct sur l'API Sleeper
@@ -8,7 +9,10 @@ Utilisation :
       titulaire Questionable ou Doubtful, le banc, et la comparaison avec l'alignement actuel dans Sleeper
 
 Entrées :
-- data/processed/projections_semaine.csv (OPT-01) : points projetés de chaque joueur pour la semaine à venir ;
+- projections de la semaine (OPT-08) : celles de Sleeper, relues en direct à chaque calcul (elles bougent jusqu'au
+  coup d'envoi : blessures, inactifs) et recalculées au barème de la ligue (projections_sleeper.py). Un joueur
+  absent des projections Sleeper, ou tous si Sleeper est injoignable, prend la projection maison de
+  data/processed/projections_semaine.csv (OPT-01), qui donne aussi la semaine et les écarts-types (OPT-06) ;
 - règles d'alignement de la ligue (OPT-02, regles_alignement.py) : 11 cases et positions admises ;
 - roster d'izzi (Sleeper) : joueurs, IR (reserve), taxi, titulaires actuels ;
 - base des joueurs Sleeper (data/players_nfl.json, equipe.py) : équipe NFL, positions et statut de blessure
@@ -73,6 +77,7 @@ from scipy.stats import norm
 from equipe import CACHE_JOUEURS, charger_joueurs
 from ligue import API, LEAGUE_ID, get_json
 from projections import SORTIE_POSITIONS as ECARTS_TYPES_POSITIONS
+from projections_sleeper import points_projetes
 from rapport import MOI
 from regles_alignement import ROSTER_JOUEURS, lire_regles, positions_joueur
 from war_distributions import roster_id_moi
@@ -139,6 +144,7 @@ def candidats(roster: dict, joueurs_sleeper: dict, projections: pd.DataFrame, by
         lignes.append({"sleeper_id": pid, "nom": j.get("full_name") or pid, "positions": positions_joueur(j),
                        "equipe_nfl": equipe, "blessure": blessure, "ecarte": ecarte,
                        "projection": projections["projection"].get(pid, np.nan),
+                       "source": projections["source"].get(pid, "") if "source" in projections else "",
                        "ecart_type": projections["ecart_type"].get(pid, np.nan),
                        "position": j.get("position") or "", "titulaire_actuel": pid in roster["titulaires"]})
     d = pd.DataFrame(lignes)
@@ -287,6 +293,23 @@ def secours(cases: list[dict], d: pd.DataFrame, titulaire_index) -> dict:
             "perte": d.loc[apres.index, "projection"].sum() - d.loc[avant.index, "projection"].sum()}
 
 
+def projections_semaine(projections_csv: pd.DataFrame, semaine: int) -> tuple[pd.DataFrame, dict]:
+    """sleeper_id → projection (Sleeper en direct, sinon maison) et écart-type (maison), et un résumé de la source :
+    sleeper (lu ou non), erreur éventuelle."""
+    csv = projections_csv.dropna(subset=["sleeper_id"]).set_index("sleeper_id")
+    maison = csv["projection_maison"] if "projection_maison" in csv else csv["projection"]
+    try:
+        sleeper = points_projetes(nfl.get_current_season(), semaine, rafraichir=True)
+        erreur = ""
+    except Exception as e:  # API injoignable : projection maison pour tous
+        sleeper, erreur = pd.Series(dtype=float), str(e)
+    index = maison.index.union(sleeper.index)
+    projections = pd.DataFrame({"projection": sleeper.reindex(index).fillna(maison.reindex(index)),
+                                "ecart_type": csv["ecart_type"].reindex(index),
+                                "source": np.where(sleeper.reindex(index).notna(), "sleeper", "maison")}, index=index)
+    return projections, {"sleeper": not erreur, "erreur": erreur}
+
+
 def calculer(hors_ligne: bool = False) -> dict:
     """Tout le calcul de l'optimiseur, pour ce script et pour la page « Alignement optimal » d'app_war.py.
 
@@ -298,7 +321,7 @@ def calculer(hors_ligne: bool = False) -> dict:
     semaine = int(projections_csv["semaine"].iloc[0])
     if "ecart_type" not in projections_csv:
         raise RuntimeError(f"{PROJECTIONS} n'a pas de colonne ecart_type : relance python projections.py (OPT-06)")
-    projections = projections_csv.dropna(subset=["sleeper_id"]).set_index("sleeper_id")[["projection", "ecart_type"]]
+    projections, source_projections = projections_semaine(projections_csv, semaine)
     cases = lire_regles()["cases"]
     roster = roster_moi(hors_ligne, cases)
     bye = equipes_en_bye(semaine)
@@ -323,7 +346,9 @@ def calculer(hors_ligne: bool = False) -> dict:
         "plans": {i: secours(cases, d, i) for i in douteux.index},
         "maj_roster": datetime.now() if not hors_ligne else datetime.fromtimestamp(ROSTER_JOUEURS.stat().st_mtime),
         "maj_joueurs": datetime.fromtimestamp(CACHE_JOUEURS.stat().st_mtime),
-        "maj_projections": datetime.fromtimestamp(PROJECTIONS.stat().st_mtime),
+        "maj_projections": (datetime.now() if source_projections["sleeper"]
+                            else datetime.fromtimestamp(PROJECTIONS.stat().st_mtime)),
+        "source_projections": source_projections,
     }
 
 
@@ -345,6 +370,9 @@ def main():
     roster = {"source": r["source"]}
     age_cache = (time.time() - CACHE_JOUEURS.stat().st_mtime) / 3600
 
+    sp = r["source_projections"]
+    print("Projections : " + ("Sleeper en direct, barème de la ligue" if sp["sleeper"]
+                              else f"maison (Sleeper injoignable : {sp['erreur']})"))
     print(f"Optimiseur d'{MOI}, semaine {semaine} · roster : {roster['source']} · statuts de blessure Sleeper "
           f"mis à jour il y a {age_cache:.0f} h · équipes en bye : {', '.join(sorted(bye)) or 'aucune'}\n")
     exclus = d[d["ecarte"] != ""].sort_values(["ecarte", "projection"], ascending=[True, False])
