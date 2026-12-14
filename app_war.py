@@ -677,6 +677,8 @@ def optimisation(pseudo: str) -> dict:
 
 
 COULEUR_CHANGEMENT = {"sort": "#fde0df", "entre": "#d9f2e3", "change de case": "#e3ecfa"}
+# Texte foncé sur les fonds clairs de surlignage : en thème sombre, Streamlit écrit en blanc, illisible sur ces fonds.
+TEXTE_SURLIGNE = "color: #1f1f1f"
 SYMBOLE = {"sort": "▼ sort", "entre": "▲ entre", "change de case": "↔ change de case", "": ""}
 
 
@@ -735,7 +737,7 @@ def section_victoire(r: dict) -> None:
         vue = d[d[case] != ""].sort_values(ordre)[[case, "nom", "projection", "ecart_type"]]
         jaune = vue.index.isin(list(differents))
         col.dataframe(
-            vue.style.apply(lambda l: ["background-color: #fff3c4" if jaune[vue.index.get_loc(l.name)] else ""]
+            vue.style.apply(lambda l: [f"background-color: #fff3c4; {TEXTE_SURLIGNE}" if jaune[vue.index.get_loc(l.name)] else ""]
                             * len(l), axis=1),
             hide_index=True, width="stretch", height=35 * len(vue) + 38,
             column_config={case: "Case", "nom": "Joueur",
@@ -799,8 +801,8 @@ def page_alignement():
     def couleurs(ligne):
         fond_a = COULEUR_CHANGEMENT.get(ligne["chg_actuel"], "")
         fond_r = COULEUR_CHANGEMENT.get(ligne["chg_recommande"], "")
-        return [""] + [f"background-color: {fond_a}" if fond_a else ""] * 3 \
-            + [f"background-color: {fond_r}" if fond_r else ""] * 3
+        return [""] + [f"background-color: {fond_a}; {TEXTE_SURLIGNE}" if fond_a else ""] * 3 \
+            + [f"background-color: {fond_r}; {TEXTE_SURLIGNE}" if fond_r else ""] * 3
 
     vue = t.assign(chg_actuel=t["chg_actuel"].map(SYMBOLE), chg_recommande=t["chg_recommande"].map(SYMBOLE))
     styles = vue.style.apply(lambda l: couleurs(t.loc[l.name]), axis=1)
