@@ -6,3 +6,15 @@ __pycache__/
 data/*
 !data/historique.parquet
 dashboard/
+# Secrets (clés d'API, déploiement Streamlit) : jamais versionnés
+.env
+.env.*
+.streamlit/secrets.toml
+# Autres environnements virtuels, caches et réglages locaux
+venv/
+env/
+.ipynb_checkpoints/
+.pytest_cache/
+.claude/
+.vscode/
+.idea/
