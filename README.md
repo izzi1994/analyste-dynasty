@@ -115,10 +115,10 @@ Sleeper (API de la ligue)          nflverse (statistiques NFL, consensus d'exper
 7. **WAR, victoires au-dessus du remplaçant** (WAR-01 à WAR-12). Combien de victoires un joueur a-t-il
    réellement apportées cette saison, comparé à ce qu'on aurait obtenu gratuitement à sa place ? La méthode,
    l'application et les résultats sont détaillés dans la section 4.
-8. **Optimisation de l'alignement** (OPT-01 à OPT-05). Combien de points chaque joueur va-t-il marquer la
-   semaine prochaine, et quels 11 titulaires aligner pour en marquer le plus, dans le vrai format de la ligue ?
-   La projection, les règles d'alignement, l'optimiseur et sa page dans l'application sont détaillés dans la
-   section 5.
+8. **Optimisation de l'alignement** (OPT-01 à OPT-09). Combien de points chaque joueur va-t-il marquer la
+   semaine prochaine, et quels 11 titulaires aligner pour en marquer le plus, ou pour avoir le plus de chances de
+   gagner, dans le vrai format de la ligue ? Rejoué sur la saison, l'optimiseur bat les choix réels du gérant
+   (+22,7 points, 10-2 au lieu de 9-3). La méthode, le backtest et la page de l'application sont dans la section 5.
 
 ## 3. Résultats clés
 
@@ -256,7 +256,68 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 - **Chez izzi, Justin Herbert a le plus gros écart** : 56ᵉ en valeur, grâce au marché (32ᵉ), mais 123ᵉ au WAR. Il
   vaudrait mieux l'échanger pendant que le marché le cote encore haut.
 
-## 5. Optimiser l'alignement de la semaine
+## 5. Optimiseur d'alignement
+
+### En bref
+
+**Le problème.** Chaque semaine, il faut choisir 11 titulaires parmi une trentaine de joueurs, dans 7 types de
+cases dont plusieurs sont flexibles (un RB peut jouer en RB, en FLEX, en WRRB_FLEX ou en SUPER_FLEX), en tenant
+compte des semaines de repos (bye) et des blessures. La décision revient 17 fois par saison, et un mauvais choix
+peut coûter un match. C'est un petit problème d'allocation de ressources sous incertitude, du même type qu'une
+affectation d'équipes à des postes ou d'un budget à des projets.
+
+**La méthode, en 4 étapes.**
+
+1. **Projeter les points de chaque joueur.** L'outil utilise les projections de Sleeper (Rotowire), recalculées
+   au barème exact de la ligue : sur 2 706 projections passées, elles se trompent de 5,0 points en moyenne. Le
+   modèle maison sert de secours et de point de comparaison (5,3 points d'erreur) : une moyenne pondérée (90 %
+   moyenne de la saison, 10 % trois derniers matchs) rétrécie vers la saison précédente (*shrinkage* : elle pèse
+   comme 3 matchs), avec une prime mesurée pour les joueurs de 2e année. L'incertitude de chaque joueur
+   (écart-type de ses scores) est elle aussi rétrécie vers celle de sa position.
+2. **Respecter les règles d'alignement Sleeper.** Les 11 cases et les positions admises dans chacune sont lues
+   sur l'API de la ligue. Sont écartés d'office les joueurs en bye, blessés (Out, IR, suspendus…) ou en réserve ;
+   chaque titulaire incertain (Questionable) reçoit un remplaçant de secours.
+3. **Optimiser exactement.** Choisir les titulaires qui maximisent les points projetés est un problème
+   d'affectation joueurs → cases, un programme linéaire en nombres entiers que l'algorithme hongrois de `scipy`
+   résout exactement, en quelques millisecondes. Un remplissage case par case se tromperait avec les cases
+   flexibles.
+4. **Viser la victoire, pas seulement les points** (mode « victoire max »). L'outil énumère les 20 meilleurs
+   alignements et garde celui qui maximise la probabilité de battre l'adversaire de la semaine,
+   Φ((μ izzi − μ adversaire) / √(σ² izzi + σ² adversaire)) : favori, on réduit la variance ; outsider, on l'augmente.
+
+**Le résultat : un backtest sur la vraie saison.** Pour chaque semaine 2 à 13 de 2026, l'optimiseur refait sa
+recommandation avec les seules informations disponibles avant les matchs, puis on la compare, en vrais points, aux
+titulaires que le gérant a réellement alignés, et au vrai score de l'adversaire.
+
+| | Points sur la saison, face au gérant | Bilan |
+|---|---|---|
+| Gérant (choix réels) | — | 9 victoires, 3 défaites |
+| Optimiseur, projections Sleeper | **+22,7 points** | **10-2** : une défaite devient une victoire, aucune victoire perdue |
+| Optimiseur, première version (moyenne des points passés) | −27,8 points | 9-3 |
+
+La première version perdait face au gérant : une moyenne de points passés ne voit ni l'actualité ni les
+changements de rôle, et le gérant suivait déjà les projections Sleeper (cinq semaines sur douze, son alignement est
+exactement celui qu'elles recommandent). Le backtest a servi à diagnostiquer cet écart et à changer de source de
+projection. L'optimiseur apporte alors ce qu'un humain fait mal chaque semaine : explorer toutes les combinaisons
+des cases flexibles et appliquer les règles sans oubli.
+
+**Limites, dites franchement.**
+- **Statuts de blessure historiques** : Sleeper ne donne que les statuts d'aujourd'hui, inutilisables pour
+  rejouer le passé sans tricher. Le backtest utilise à la place les rapports officiels de blessures de chaque
+  semaine (nflverse, publiés avant les matchs) et la liste des inactifs. La date exacte de certaines mises en IR
+  reste inconnue (21 cas joueur-semaine au plus).
+- **Projections Sleeper passées** : elles sont horodatées après les matchs ; on a vérifié qu'elles ne sont pas
+  recalées sur les résultats (même erreur que la veille d'un match, gros matchs non anticipés).
+- **12 semaines, c'est peu** : chaque semaine se joue sur un ou deux choix serrés, et l'écart total porte une
+  incertitude d'environ ±35 points. Le gain de précision mesuré sur 2 706 projections est l'argument le plus solide.
+
+![Page « Alignement optimal » de l'application : alignement actuel et recommandé, points max et victoire max](graphiques/21_page_alignement_optimal.png)
+
+La page « Alignement optimal » de l'application Streamlit compare l'alignement enregistré dans Sleeper et
+l'alignement recommandé case par case, puis les alignements « points max » et « victoire max » avec leur
+probabilité de victoire. En semaine 14, l'alignement du gérant était déjà optimal.
+
+Les sous-sections suivantes détaillent chaque étape.
 
 ### La projection des points
 
@@ -650,6 +711,7 @@ python backtest_optimiseur.py # OPT-07, OPT-08 → data/processed/backtest_optim
 | `optimiseur.py` | alignement optimal d'izzi pour la semaine à venir, comparé à l'alignement actuel, et mode victoire max face à l'adversaire |
 | `backtest_optimiseur.py` | l'optimiseur rejoué sur la saison sans information du futur, face aux vrais choix d'izzi |
 | `demo_war.md` | texte d'une minute pour présenter le WAR en démo |
+| `demo_optimiseur.md` | texte d'une minute pour présenter l'optimiseur et son backtest en démo |
 | `graphiques/` | graphiques exportés en PNG |
 
 ## Auteur
