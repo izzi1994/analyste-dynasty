@@ -3,8 +3,13 @@
 Sleeper OPT-08).
 
 Utilisation :
-    python war.py                   # produit data/processed/war_hebdo.csv (WAR-03, WAR-04)
     streamlit run app_war.py        # ouvre l'application dans le navigateur (http://localhost:8501)
+
+Données (DEP-02) : au démarrage, l'application recharge la saison en cours depuis les API Sleeper et nflverse et
+recalcule le WAR et les projections (donnees_saison.preparer, environ 15 secondes), puis garde le résultat une
+heure (st.cache_data(ttl=3600)). Les saisons passées viennent de data/historique.parquet, versionné dans le dépôt :
+l'application tourne donc dans le cloud sans aucun fichier local. Si les API sont injoignables, elle se rabat sur
+les fichiers de data/ déjà présents, s'il y en a.
 
 Barre latérale : positions (choix multiple), équipe de la ligue (izzi par défaut, ou « Toute la ligue ») et
 recherche par nom.
@@ -65,6 +70,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from donnees_saison import preparer
 from rapport import MOI
 from optimiseur import A_SURVEILLER, N_ALIGNEMENTS, calculer, explication_victoire, texte_plan
 from war import MIN_MATCHS_ECART, SORTIE as WAR_HEBDO, mesures_saison
@@ -405,11 +411,18 @@ def indicateurs(resume: pd.DataFrame, equipe_moi: str) -> None:
               help="Équipes classées par la somme du WAR total de leur roster actuel, positions filtrées.")
 
 
+@st.cache_data(ttl=3600, show_spinner="Chargement de la saison depuis Sleeper et nflverse, puis calcul du WAR et "
+                                     "des projections (environ 15 secondes)…")
+def donnees_saison() -> dict:
+    """Saison en cours rechargée depuis les API, une fois par heure au plus (DEP-02)."""
+    return preparer()
+
+
 def page_war():
     st.title("WAR : victoires au-dessus du remplaçant")
 
     if not WAR_HEBDO.exists():
-        st.error(f"{WAR_HEBDO} est introuvable : lance d'abord `python war.py`.")
+        st.error(f"{WAR_HEBDO} est introuvable : le chargement de la saison a échoué (voir le message plus haut).")
         st.stop()
     hebdo, resume = charger(WAR_HEBDO, WAR_HEBDO.stat().st_mtime)
     semaines = hebdo["semaine"]
@@ -746,6 +759,13 @@ def page_alignement():
 
 def main():
     st.set_page_config(page_title="Analyste dynasty", layout="wide")
+    try:
+        saison = donnees_saison()
+        st.sidebar.caption(f"Saison rechargée depuis Sleeper et nflverse le {saison['maj']:%d/%m à %H:%M} "
+                           f"({sum(saison['durees'].values()):.0f} s), rechargée au plus une fois par heure.")
+    except Exception as erreur:  # API injoignable : on garde les fichiers de data/ s'ils existent
+        st.warning(f"La saison n'a pas pu être rechargée depuis les API ({erreur}). "
+                   + ("Les données affichées sont celles du dernier chargement." if WAR_HEBDO.exists() else ""))
     st.navigation([st.Page(page_war, title="WAR", default=True),
                    st.Page(page_alignement, title="Alignement optimal", url_path="alignement")]).run()
 

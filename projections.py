@@ -19,7 +19,7 @@ Utilisation :
     → affiche l'erreur de la méthode sur les semaines passées, par position, avec et sans a priori et face à la base
       naïve, l'erreur selon le poids de l'a priori et de la forme récente, et les projections des joueurs d'izzi
 
-Entrées : data/processed/historique.csv (historique.py : points par match des saisons précédentes) et
+Entrées : data/historique.parquet (historique.py : points par match des saisons précédentes) et
 data/processed/war_hebdo.csv (war.py, WAR-03 et WAR-04) : points au barème de la ligue et statut de
 chaque joueur à chaque semaine. Seules les semaines « joué » comptent : les semaines « bye » et « absent » sont
 ignorées (ni 0 point, ni match), un joueur blessé deux semaines garde donc ses 3 derniers matchs réels.
@@ -28,7 +28,7 @@ Méthode, pour un joueur et la semaine à projeter t (avec seulement les matchs 
     moyenne saison     = moyenne des points de tous ses matchs joués avant t
     moyenne récente    = moyenne de ses 3 derniers matchs joués avant t (moins s'il en a moins de 3)
     forme              = POIDS_RECENT × moyenne récente + (1 − POIDS_RECENT) × moyenne saison
-    a priori           = ses points par match de la saison précédente (data/processed/historique.csv) s'il y a
+    a priori           = ses points par match de la saison précédente (data/historique.parquet) s'il y a
                          joué au moins MIN_MATCHS_A_PRIORI matchs, + la prime de 2e année si c'était sa saison de
                          recrue ; sinon (recrue, retour de blessure) le QUANTILE_RECRUE (25e percentile) des points
                          par match de sa position cette saison-là
@@ -114,7 +114,7 @@ POIDS_RECENT = 0.1  # part de la moyenne des 3 derniers matchs ; le reste va à 
 DERNIERS_MATCHS = 3
 POIDS_TESTES = [0.0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
 AGENTS_LIBRES = "agent libre"
-HISTORIQUE = Path("data/processed/historique.csv")
+HISTORIQUE = Path("data/historique.parquet")  # versionné dans le dépôt (DEP-02)
 A_PRIORI_MATCHS = 3  # poids (en matchs) de la saison précédente dans la projection
 A_PRIORI_TESTES = [0, 1, 2, 3, 4, 6]
 MIN_MATCHS_A_PRIORI = 4  # matchs joués la saison précédente pour reprendre ses points par match
@@ -148,7 +148,7 @@ def a_priori_saison_precedente(hebdo: pd.DataFrame) -> tuple[pd.DataFrame, int, 
     au moins MIN_MATCHS_A_PRIORI matchs (plus la prime de 2e année si c'était sa saison de recrue), sinon le
     QUANTILE_RECRUE de sa position cette saison-là ; et son équipe NFL de la saison précédente.
     Rend aussi la saison précédente et les paires de saisons de l'historique qui mesurent la prime."""
-    historique = pd.read_csv(HISTORIQUE, dtype={"player_id": str})
+    historique = pd.read_parquet(HISTORIQUE)
     precedente = int(historique["saison"].max())
     joueurs_sleeper = charger_joueurs()
     paires = paires_saisons(historique, joueurs_sleeper)
@@ -283,6 +283,45 @@ def comparer_sleeper(test: pd.DataFrame, hebdo: pd.DataFrame, saison: int) -> No
           + f"{(couverts['points'] - 0.75 * couverts['sleeper'] - 0.25 * couverts['maison']).abs().mean():.2f}")
 
 
+def projections_a_venir(hebdo: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    """Projection de la semaine qui suit la dernière de war_hebdo, pour chaque joueur : maison, Sleeper (en direct)
+    et retenue, avec son écart-type ; et l'écart-type de chaque position. Utilisée par main() et par
+    donnees_saison.py (application, DEP-02)."""
+    joues = hebdo[hebdo["statut"] == "joué"]
+    rosters = joues[joues["equipe_fantasy"] != AGENTS_LIBRES]
+    a_priori, precedente, _ = a_priori_saison_precedente(hebdo)
+    a_venir = int(hebdo["semaine"].max()) + 1
+    projections = moyennes_avant(joues, a_venir, a_priori)
+    projections["projection_maison"] = projeter(projections)
+    projections["ecart_type"], ecart_type_position = ecarts_types_avant(joues, rosters, a_venir)
+    infos = (hebdo.sort_values("semaine").groupby("nom")
+             [["sleeper_id", "position", "equipe_nfl", "equipe_fantasy", "statut"]].last())
+    projections = projections.join(infos)
+    ids = projections["sleeper_id"].dropna().astype("int64").astype(str)
+    try:
+        sleeper = points_projetes(precedente + 1, a_venir, rafraichir=True)
+        projections["projection_sleeper"] = ids.map(sleeper).reindex(projections.index)
+    except Exception as erreur_sleeper:  # API injoignable : la projection maison sert pour tous
+        print(f"\n⚠ Projections Sleeper indisponibles ({erreur_sleeper}) : projection maison pour tous.")
+        projections["projection_sleeper"] = np.nan
+    projections["source"] = np.where(projections["projection_sleeper"].notna(), "sleeper", "maison")
+    projections["projection"] = projections["projection_sleeper"].fillna(projections["projection_maison"])
+    projections["absent_derniere_semaine"] = projections["statut"] == "absent"
+    projections = (projections.reset_index()
+                   .assign(semaine=a_venir, sleeper_id=lambda d: d["sleeper_id"].astype("Int64"))
+                   .sort_values("projection", ascending=False)
+                   [["semaine", "sleeper_id", "nom", "position", "equipe_nfl", "equipe_fantasy", "matchs",
+                     "moy_saison", "moy_recente", "a_priori", "deuxieme_annee", "change_equipe", "projection_maison",
+                     "projection_sleeper", "projection", "source", "ecart_type", "absent_derniere_semaine"]])
+    return projections, ecart_type_position
+
+
+def enregistrer(projections: pd.DataFrame, ecart_type_position: pd.Series) -> None:
+    SORTIE.parent.mkdir(parents=True, exist_ok=True)
+    projections.round(2).to_csv(SORTIE, index=False, encoding="utf-8")
+    ecart_type_position.rename("ecart_type").round(2).to_csv(SORTIE_POSITIONS, index_label="position")
+
+
 def main():
     hebdo = pd.read_csv(WAR_HEBDO)
     joues = hebdo[hebdo["statut"] == "joué"]
@@ -358,32 +397,9 @@ def main():
                         for k in PSEUDO_TESTES]).round(3).to_string(index=False))
 
     # 2. Projection de la semaine à venir, avec toutes les semaines jouées.
-    a_venir = derniere + 1
-    projections = moyennes_avant(joues, a_venir, a_priori)
-    projections["projection_maison"] = projeter(projections)
-    projections["ecart_type"], ecart_type_position = ecarts_types_avant(joues, rosters, a_venir)
-    infos = (hebdo.sort_values("semaine").groupby("nom")
-             [["sleeper_id", "position", "equipe_nfl", "equipe_fantasy", "statut"]].last())
-    projections = projections.join(infos)
-    ids = projections["sleeper_id"].dropna().astype("int64").astype(str)
-    try:
-        sleeper = points_projetes(precedente + 1, a_venir, rafraichir=True)
-        projections["projection_sleeper"] = ids.map(sleeper).reindex(projections.index)
-    except Exception as erreur_sleeper:  # API injoignable : la projection maison sert pour tous
-        print(f"\n⚠ Projections Sleeper indisponibles ({erreur_sleeper}) : projection maison pour tous.")
-        projections["projection_sleeper"] = np.nan
-    projections["source"] = np.where(projections["projection_sleeper"].notna(), "sleeper", "maison")
-    projections["projection"] = projections["projection_sleeper"].fillna(projections["projection_maison"])
-    projections["absent_derniere_semaine"] = projections["statut"] == "absent"
-    projections = (projections.reset_index()
-                   .assign(semaine=a_venir, sleeper_id=lambda d: d["sleeper_id"].astype("Int64"))
-                   .sort_values("projection", ascending=False)
-                   [["semaine", "sleeper_id", "nom", "position", "equipe_nfl", "equipe_fantasy", "matchs",
-                     "moy_saison", "moy_recente", "a_priori", "deuxieme_annee", "change_equipe", "projection_maison",
-                     "projection_sleeper", "projection", "source", "ecart_type", "absent_derniere_semaine"]])
-    SORTIE.parent.mkdir(parents=True, exist_ok=True)
-    projections.round(2).to_csv(SORTIE, index=False, encoding="utf-8")
-    ecart_type_position.rename("ecart_type").round(2).to_csv(SORTIE_POSITIONS, index_label="position")
+    projections, ecart_type_position = projections_a_venir(hebdo)
+    enregistrer(projections, ecart_type_position)
+    a_venir = int(projections["semaine"].iloc[0])
     print(f"\nÉcart-type hebdomadaire par position (variance intra-joueur poolée) : "
           + ", ".join(f"{p} {v:.1f}" for p, v in ecart_type_position.items()) + f" → {SORTIE_POSITIONS}")
 

@@ -5,7 +5,7 @@ On calcule les points fantasy de chaque match avec les règles de pointage de la
 puis on agrège par joueur et par saison.
 
 Fichier produit (écrasé à chaque lancement) :
-    data/processed/historique.csv  1 ligne par joueur QB/RB/WR/TE et par saison :
+    data/historique.parquet  1 ligne par joueur QB/RB/WR/TE et par saison :
         saison, player_id (Sleeper), gsis_id (nflverse), nom, position, equipe_nfl,
         age (au 1er septembre de la saison), matchs, points, points_par_match
 
@@ -31,7 +31,7 @@ import pandas as pd
 from equipe import charger_joueurs
 
 DOSSIER = Path(__file__).parent / "data"
-FICHIER_SORTIE = DOSSIER / "processed" / "historique.csv"
+FICHIER_SORTIE = DOSSIER / "historique.parquet"  # versionné dans le dépôt (DEP-02)
 NB_SAISONS = 4
 POSITIONS = ["QB", "RB", "WR", "TE"]
 
@@ -154,7 +154,7 @@ def main():
     saison = saison[colonnes].sort_values(["saison", "points"], ascending=[True, False])
 
     FICHIER_SORTIE.parent.mkdir(parents=True, exist_ok=True)
-    saison.to_csv(FICHIER_SORTIE, index=False, encoding="utf-8")
+    saison.to_parquet(FICHIER_SORTIE, index=False)
     print(f"{len(saison)} lignes ({saison['player_id'].nunique()} joueurs) enregistrées dans {FICHIER_SORTIE}")
     print(f"Âge inconnu pour {saison['age'].isna().sum()} ligne(s).")
 

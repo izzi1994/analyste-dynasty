@@ -70,14 +70,17 @@ def graphique(dist: pd.DataFrame, scores: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def main() -> None:
+def main(avec_graphique: bool = True) -> None:
+    """avec_graphique=False : sans l'export PNG (Kaleido a besoin de Chrome), pour donnees_saison.py (DEP-02)."""
     scores = scores_equipes()
     dist = distributions(scores)
     SORTIE.parent.mkdir(parents=True, exist_ok=True)
     dist.to_csv(SORTIE, index=False)
-    graphique(dist, scores).write_image(GRAPHIQUE, width=1100, scale=2)
     print(dist.to_string(index=False))
-    print(f"\n→ {SORTIE}\n→ {GRAPHIQUE}")
+    print(f"\n→ {SORTIE}")
+    if avec_graphique:
+        graphique(dist, scores).write_image(GRAPHIQUE, width=1100, scale=2)
+        print(f"→ {GRAPHIQUE}")
 
 
 if __name__ == "__main__":
