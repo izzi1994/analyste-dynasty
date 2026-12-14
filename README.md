@@ -637,6 +637,13 @@ rendait une simple moyenne de points incapable de le battre.
 
 ## 8. Comment l'exécuter
 
+**Données et confidentialité** (DEP-03). Le projet n'utilise aucune clé ni aucun mot de passe : l'API Sleeper
+et nflverse sont publiques. Le dépôt ne contient aucune donnée brute (`data/` n'est pas versionné, sauf les
+statistiques NFL publiques de `data/historique.parquet`) ; `.gitignore` exclut aussi les fichiers de secrets
+(`.env`, `.streamlit/secrets.toml`) au cas où un déploiement en ajouterait. Les rapports, notebooks et graphiques
+montrent en revanche l'identifiant de la ligue, les pseudos Sleeper et les noms d'équipe de ses 12 gérants : ils
+sont publiés avec l'accord de la ligue.
+
 **Prérequis** : Python 3.12, une connexion Internet (API Sleeper et nflverse) et Google Chrome pour l'export
 des images. L'identifiant de la ligue est dans `collecte.py` (`LEAGUE_ID`).
 
