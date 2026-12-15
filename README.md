@@ -251,7 +251,7 @@ Les liens des gérants de la ligue d'izzi (Dynasty pour les nazzes) :
 - **trois indicateurs** : WAR total de l'équipe choisie, son meilleur joueur et son rang parmi les 12 équipes ;
 - **un classement triable** : WAR total, WAR par match joué et matchs joués ;
 - **le WAR par position** : pour QB, RB, WR ou TE, un graphique en barres de tous les joueurs de la ligue, du plus
-  grand WAR au plus petit, ceux d'izzi en bleu. On choisit la mesure : WAR total, ou WAR par match joué (joueurs
+  grand WAR au plus petit, ceux d'izzi en orange. On choisit la mesure : WAR total, ou WAR par match joué (joueurs
   avec au moins 4 matchs seulement). Un curseur limite l'affichage aux meilleurs ;
 - **les tiers et les chutes** sur ce même graphique : un trait rouge marque chaque chute d'au moins 0,10 victoire
   (0,010 par match) entre deux joueurs voisins, et les joueurs entre deux chutes forment un tier. Un tier dont tous
@@ -794,6 +794,7 @@ python backtest_optimiseur.py # OPT-07, OPT-08 → data/processed/backtest_optim
 | `alertes_ballottage.py`, `alertes/` | alertes sur les agents libres et leurs résultats datés |
 | `war_distributions.py`, `war_references.py`, `war.py` | WAR : distributions des scores, références par position, WAR par joueur et par semaine, statuts et écarts |
 | `app_war.py` | application Streamlit : page WAR (filtres, indicateurs d'izzi, classement, WAR par position, graphique et alertes) et page « Alignement optimal » (actuel et recommandé, gain, secours, points max ou victoire max) |
+| `apparence.py` | apparence de l'application : couleurs des graphiques, bandeau « terrain » (ballon sur la semaine en cours) et style des indicateurs ; thème clair et sombre dans `.streamlit/config.toml` |
 | `war_vs_valeur.ipynb` | comparaison du WAR et de la valeur US-11 : corrélations et plus gros écarts expliqués |
 | `projections.py` | projection maison de la semaine à venir (moyenne, saison précédente) et son écart-type, comparée à Sleeper sur les semaines passées |
 | `projections_sleeper.py` | projections Sleeper d'une semaine, au barème de la ligue, avec cache |

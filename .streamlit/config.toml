@@ -1,0 +1,43 @@
+# Thème « dimanche d'automne » : terrain vert sapin, citrouille et moutarde, en clair et en sombre (au choix du
+# visiteur). Le bandeau, les indicateurs et les couleurs des graphiques sont dans apparence.py.
+
+[theme]
+headingFont = "Graduate:https://fonts.googleapis.com/css2?family=Graduate&display=swap, serif"
+headingFontSizes = ["2.1rem", "1.6rem", "1.3rem"]
+headingFontWeights = [400, 400, 400]
+baseRadius = "0.4rem"
+
+[theme.light]
+primaryColor = "#c8500f"
+backgroundColor = "#f8f7f2"
+secondaryBackgroundColor = "#ebe8dc"
+textColor = "#26302a"
+linkColor = "#a8430c"
+borderColor = "#d8d3c2"
+dataframeHeaderBackgroundColor = "#ebe8dc"
+
+[theme.dark]
+primaryColor = "#d2601a"
+backgroundColor = "#15201b"
+secondaryBackgroundColor = "#213029"
+textColor = "#eeeadd"
+linkColor = "#f0a05f"
+borderColor = "#35463d"
+dataframeHeaderBackgroundColor = "#213029"
+
+# Barre latérale vert sapin dans les deux thèmes.
+[theme.light.sidebar]
+primaryColor = "#d2601a"
+backgroundColor = "#1f3a2d"
+secondaryBackgroundColor = "#2c4c3c"
+textColor = "#f3efe2"
+linkColor = "#f4b942"
+borderColor = "#42634f"
+
+[theme.dark.sidebar]
+primaryColor = "#d2601a"
+backgroundColor = "#0f1813"
+secondaryBackgroundColor = "#1c2a23"
+textColor = "#eeeadd"
+linkColor = "#f4b942"
+borderColor = "#35463d"

@@ -33,7 +33,7 @@ Barre latérale : positions (choix multiple), équipe du classement (mon équipe
 ligue » ou les agents libres) et recherche par nom.
 Page principale : 3 indicateurs pour izzi (WAR total, meilleur joueur, rang parmi les équipes de la ligue), puis le
 classement, triable en cliquant sur l'en-tête d'une colonne, le WAR total de tous les joueurs de la ligue à une
-position, en barres du plus grand au plus petit (joueurs d'izzi en bleu ; WAR total ou WAR par match joué), le
+position, en barres du plus grand au plus petit (joueurs d'izzi en orange ; WAR total ou WAR par match joué), le
 WAR hebdomadaire de chaque position (médiane et bande 25e-75e percentile, joueurs d'izzi superposés, en un seul
 graphique ou un petit graphique par position), et enfin le graphique du WAR hebdomadaire et cumulé
 des joueurs choisis (les 3 premiers du classement par défaut), avec les alertes surlignées, et le tableau des
@@ -91,6 +91,8 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 import comptes
+from apparence import (BANDES, CITROUILLE, COULEUR_CHANGEMENT, COULEUR_POSITION, COULEURS, GRIS_AUTRES,
+                       JAUNE_DIFFERENCE, ROUGE_CHUTE, SYMBOLES, VERT_PLAT, appliquer_style, bandeau)
 from contexte import LIGUE_DEFAUT, Chemin, activer, courant, nettoyer_ligues
 from donnees_saison import preparer
 from optimiseur import A_SURVEILLER, N_ALIGNEMENTS, calculer, explication_victoire, nom_equipe, texte_plan
@@ -101,16 +103,10 @@ TOUTE_LA_LIGUE = "Toute la ligue"
 PARAM_USER, PARAM_LIGUE = "user", "league"  # adresse : ?user=nom Sleeper&league=league_id
 PARAM_EQUIPE = "equipe"  # ancien lien (?equipe=pseudo) : ce gérant, dans la ligue d'izzi
 AGENTS_LIBRES = "agent libre"
-# Palette catégorielle distincte et lisible en clair comme en sombre (8 joueurs au plus à la fois).
-COULEURS = ["#2a6fdb", "#e8743b", "#19a979", "#d64550", "#8e6bd6", "#b8860b", "#13a4b4", "#c45ab3"]
 MAX_JOUEURS = len(COULEURS)
-BLEU_MOI, GRIS_AUTRES = "#257de0", "#b4b4b4"  # mêmes couleurs que les graphiques des notebooks
-COULEUR_POSITION = {"QB": "#257de0", "RB": "#f47230", "WR": "#00b894", "TE": "#f2a600"}  # comme les notebooks
 NOMS_MAX = 40  # au-delà, les noms sous les barres deviennent illisibles
 SEUIL_TIER = {"war_total": 0.10, "war_par_match": 0.010}  # chute minimale entre deux joueurs voisins
 MESURES = {"war_total": "WAR total (victoires)", "war_par_match": "WAR par match joué (victoires par match)"}
-# Surlignage des alertes : bandes larges et transparentes, couleurs hors de la palette des joueurs.
-BANDES = {"zone morte": "rgba(110, 110, 110, 0.30)", "chute": "rgba(240, 175, 30, 0.45)"}
 # Réglages par défaut des alertes, ajustables dans la barre latérale.
 FENETRE, DUREE_MIN, SEUIL_ZONE, SEUIL_CHUTE = 3, 3, 0.0, 0.10
 REF_MIN = 4  # matchs joués avant la fenêtre pour qu'une référence de chute compte
@@ -215,7 +211,7 @@ def graphique_position(resume: pd.DataFrame, position: str, nombre: int, equipe_
     décroissantes.
 
     Tous les joueurs de la position, quelle que soit leur équipe fantasy (agents libres compris) ; ceux d'izzi en
-    bleu. Les noms ne sont écrits sous les barres que s'ils restent lisibles (NOMS_MAX barres au plus) ; sinon, le
+    orange. Les noms ne sont écrits sous les barres que s'ils restent lisibles (NOMS_MAX barres au plus) ; sinon, le
     survol donne le nom de chaque barre.
     """
     d = joueurs_position(resume, position, mesure).head(nombre).copy()
@@ -225,7 +221,7 @@ def graphique_position(resume: pd.DataFrame, position: str, nombre: int, equipe_
     chez_moi = d["equipe_fantasy"] == equipe_moi
     fig = go.Figure(go.Bar(
         x=d["nom"], y=d[mesure],
-        marker={"color": [BLEU_MOI if m else GRIS_AUTRES for m in chez_moi]},
+        marker={"color": [CITROUILLE if m else GRIS_AUTRES for m in chez_moi]},
         customdata=d[["rang", "equipe_fantasy", "matchs", "war_total", "war_par_match"]
                      + (["tier"] if seuil_tier is not None else [])],
         hovertemplate="<b>%{x}</b> · %{customdata[0]}ᵉ" + (" · tier %{customdata[5]}" if seuil_tier is not None
@@ -255,20 +251,20 @@ def ajouter_tiers(fig: go.Figure, d: pd.DataFrame, mesure: str, seuil: float) ->
     for t, g in positions.groupby("tier"):
         x0, x1 = g.index.min() - 0.5, g.index.max() + 0.5
         plate = infos.loc[t, "zone"] == "plate"
-        fond = "rgba(0, 184, 148, 0.13)" if plate else ("rgba(0, 0, 0, 0.045)" if t % 2 else "rgba(0, 0, 0, 0)")
+        fond = "rgba(47, 143, 95, 0.16)" if plate else ("rgba(128, 124, 108, 0.10)" if t % 2 else "rgba(0, 0, 0, 0)")
         fig.add_vrect(x0=x0, x1=x1, fillcolor=fond, line_width=0, layer="below")
         if len(g) >= 2:
             fig.add_annotation(x=(x0 + x1) / 2, y=1, yref="paper", yanchor="bottom", showarrow=False,
                                text=f"T{t}" + (" · plat" if plate else ""),
-                               font={"size": 11, "color": "#00866b" if plate else "#666"})
+                               font={"size": 11, "color": VERT_PLAT if plate else "#85827a"})
     for i, chute in positions["chute"].dropna().items():
-        fig.add_vline(x=i + 0.5, line={"color": "#d64550", "width": 1.5, "dash": "dash"})
+        fig.add_vline(x=i + 0.5, line={"color": ROUGE_CHUTE, "width": 1.5, "dash": "dash"})
         # Hauteur de la chute écrite à mi-marche, juste à droite du trait, au-dessus de la barre plus basse.
         milieu = positions[mesure].iloc[i] - chute / 2
         fig.add_annotation(x=i + 0.5, y=milieu, showarrow=False, xanchor="left", yanchor="middle", xshift=2,
                            bgcolor="rgba(255, 255, 255, 0.85)",
                            text=f"−{chute:.2f}" if mesure == "war_total" else f"−{chute:.3f}",
-                           font={"size": 10, "color": "#d64550"})
+                           font={"size": 10, "color": ROUGE_CHUTE})
 
 
 def rgba(couleur: str, opacite: float) -> str:
@@ -308,7 +304,7 @@ def graphique_bandes(hebdo: pd.DataFrame, positions: list[str], joueurs_moi: lis
     for position in positions:
         ligne, colonne = case[position]
         q = quartiles[quartiles["position"] == position].set_index("semaine").reindex(semaines)
-        teinte = "#9a9a9a" if petits_multiples else COULEUR_POSITION[position]
+        teinte = "#98958a" if petits_multiples else COULEUR_POSITION[position]
         groupe = f"bande {position}"
         fig.add_trace(go.Scatter(x=semaines, y=q["p75"], mode="lines", line={"width": 0}, legendgroup=groupe,
                                  showlegend=False, hoverinfo="skip"), row=ligne, col=colonne)
@@ -406,7 +402,7 @@ def graphique_war(hebdo: pd.DataFrame, joueurs: list[str], alertes: pd.DataFrame
             fig.add_trace(go.Scatter(
                 x=semaines, y=d[colonne], name=nom, legendgroup=nom, showlegend=ligne == 1,
                 mode="lines+markers", connectgaps=False, line={"color": couleur, "width": 2},
-                marker={"size": 6}, customdata=survol,
+                marker={"size": 8, "symbol": SYMBOLES[i % len(SYMBOLES)]}, customdata=survol,
                 hovertemplate=f"<b>{nom}</b><br>semaine %{{x}} · %{{customdata}}<br>WAR %{{y:.3f}}<extra></extra>",
             ), row=ligne, col=1)
     for ligne in (1, 2):
@@ -426,7 +422,7 @@ def indicateurs(resume: pd.DataFrame, equipe_moi: str, pseudo: str) -> None:
     a_moi = resume[resume["equipe_fantasy"] == equipe_moi]
     meilleur = a_moi.loc[a_moi["war_total"].idxmax()] if len(a_moi) else None
 
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3 = (c.container(key=f"pointage_{i}") for i, c in enumerate(st.columns(3)))
     c1.metric(f"WAR total {de(pseudo)}", f"{a_moi['war_total'].sum():.2f}",
               help="Somme du WAR total des joueurs du roster actuel, positions filtrées.")
     c2.metric(f"Meilleur joueur {de(pseudo)}", meilleur["nom"] if meilleur is not None else "—",
@@ -514,9 +510,8 @@ def choix_en_cours() -> dict | None:
 
 def page_accueil() -> None:
     """Nom d'utilisateur Sleeper → ses ligues NFL de la saison → choix de la ligue."""
-    st.title("Analyste dynasty")
-    st.markdown("Le **WAR** (victoires au-dessus du remplaçant) de chaque joueur de ta ligue et l'**alignement "
-                "optimal** de ta semaine, calculés à partir de tes données Sleeper.")
+    bandeau("Analyste dynasty", "Le WAR (victoires au-dessus du remplaçant) de chaque joueur de ta ligue et "
+            "l'alignement optimal de ta semaine, calculés à partir de tes données Sleeper.")
     if "erreur_lien" in st.session_state:
         st.error(f"Le lien n'a pas pu être ouvert : {st.session_state.pop('erreur_lien')}")
     with st.form("formulaire_compte"):
@@ -592,17 +587,17 @@ def barre_mise_a_jour(maj: datetime | None) -> None:
 
 
 def page_war():
-    st.title("WAR : victoires au-dessus du remplaçant")
-
+    titre = "WAR : victoires au-dessus du remplaçant"
     if not WAR_HEBDO.exists():
+        bandeau(titre)
         st.error("Les données de cette ligue sont introuvables : le chargement de la saison a échoué (voir le message "
                  "plus haut).")
         st.stop()
     hebdo, resume = charger(WAR_HEBDO.resoudre(), WAR_HEBDO.stat().st_mtime)  # chemin de la ligue : clé du cache
     semaines = hebdo["semaine"]
-    st.caption(f"Semaines {semaines.min()} à {semaines.max()} · {len(resume)} joueurs · données du "
-               f"{heure_est(datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc))} (heure de l'Est) · "
-               "équipe fantasy = roster actuel")
+    bandeau(titre, f"Semaines {semaines.min()} à {semaines.max()} · {len(resume)} joueurs · données du "
+            f"{heure_est(datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc))} (heure de l'Est) · "
+            "équipe fantasy = roster actuel", semaines.max())
 
     # Barre latérale : chaque widget renvoie sa valeur courante à chaque exécution du script.
     equipes = sorted(e for e in resume["equipe_fantasy"].unique() if e != AGENTS_LIBRES)
@@ -653,7 +648,7 @@ def page_war():
     )
 
     st.subheader("WAR par position")
-    col_position, col_mesure, col_nombre = st.columns([2, 3, 3])
+    col_position, col_mesure, col_nombre = st.columns([3, 3, 3])
     position = col_position.radio("Position", ["QB", "RB", "WR", "TE"], horizontal=True, key="position_barres")
     mesure = col_mesure.radio("Mesure", list(MESURES), format_func=lambda m: MESURES[m].split(" (")[0],
                               horizontal=True, key="mesure_barres")
@@ -670,7 +665,7 @@ def page_war():
         help="Un écart au moins égal entre deux joueurs voisins du classement ouvre un nouveau tier.")
     st.plotly_chart(graphique_position(resume, position, nombre, equipe_moi, mesure,
                                        seuil_tier if avec_tiers else None), width="stretch")
-    st.caption(f"Tous les joueurs de la ligue à ce poste, agents libres compris ; ceux {de(pseudo)} en bleu. "
+    st.caption(f"Tous les joueurs de la ligue à ce poste, agents libres compris ; ceux {de(pseudo)} en orange. "
                + (f"WAR par match : joueurs avec au moins {MIN_MATCHS_ECART} matchs joués seulement. "
                   if mesure == "war_par_match" else "")
                + f"Les noms s'affichent sous les barres à {NOMS_MAX} joueurs ou moins.")
@@ -701,7 +696,7 @@ def page_war():
     st.subheader(f"WAR hebdomadaire par position : médiane et joueurs {de(pseudo)}")
     tous_moi = (resume[(resume["equipe_fantasy"] == equipe_moi) & resume["position"].isin(positions)]
                 .sort_values("war_total", ascending=False)["nom"].tolist())
-    col_joueurs, col_mode = st.columns([4, 1])
+    col_joueurs, col_mode = st.columns([3, 1])
     # Par défaut, les 2 meilleurs joueurs d'izzi de chaque position (WAR total) : au-delà, les lignes s'emmêlent.
     defaut_moi = (resume[resume["nom"].isin(tous_moi)].sort_values("war_total", ascending=False)
                   .groupby("position").head(2)["nom"].tolist())
@@ -765,7 +760,6 @@ def optimisation(league_id: str, user_id: str) -> dict:
     return calculer()
 
 
-COULEUR_CHANGEMENT = {"sort": "#fde0df", "entre": "#d9f2e3", "change de case": "#e3ecfa"}
 # Texte foncé sur les fonds clairs de surlignage : en thème sombre, Streamlit écrit en blanc, illisible sur ces fonds.
 TEXTE_SURLIGNE = "color: #1f1f1f"
 SYMBOLE = {"sort": "▼ sort", "entre": "▲ entre", "change de case": "↔ change de case", "": ""}
@@ -826,7 +820,7 @@ def section_victoire(r: dict) -> None:
         vue = d[d[case] != ""].sort_values(ordre)[[case, "nom", "projection", "ecart_type"]]
         jaune = vue.index.isin(list(differents))
         col.dataframe(
-            vue.style.apply(lambda l: [f"background-color: #fff3c4; {TEXTE_SURLIGNE}" if jaune[vue.index.get_loc(l.name)] else ""]
+            vue.style.apply(lambda l: [f"background-color: {JAUNE_DIFFERENCE}; {TEXTE_SURLIGNE}" if jaune[vue.index.get_loc(l.name)] else ""]
                             * len(l), axis=1),
             hide_index=True, width="stretch", height=35 * len(vue) + 38,
             column_config={case: "Case", "nom": "Joueur",
@@ -847,7 +841,10 @@ def section_victoire(r: dict) -> None:
 def page_alignement():
     pseudo, _ = mon_equipe()
     ctx = courant()
-    st.title(f"Alignement optimal {de(pseudo)}")
+    titre = f"Alignement optimal {de(pseudo)}"
+    haut = st.empty()  # le ballon attend la semaine, connue après le calcul
+    with haut:
+        bandeau(titre)
     if st.session_state.get("choix", {}).get("best_ball"):
         st.info("Ligue best ball : Sleeper aligne lui-même, après les matchs, les joueurs qui ont marqué le plus. "
                 "Il n'y a pas d'alignement à fixer ; la page montre le meilleur alignement projeté de la semaine.")
@@ -859,6 +856,8 @@ def page_alignement():
     except Exception as erreur:  # API Sleeper ou nflverse injoignable, fichier manquant
         st.error(f"L'optimiseur n'a pas pu tourner : {erreur}. Réessaie avec « Actualiser ».")
         st.stop()
+    with haut:
+        bandeau(titre, semaine=r["semaine"])
     t = comparaison(r)
     total_actuel, total_recommande = t["pts_actuel"].sum(), t["pts_recommande"].sum()
     d = r["d"]
@@ -954,7 +953,8 @@ def page_alignement():
 
 
 def main():
-    st.set_page_config(page_title="Analyste dynasty", layout="wide")
+    st.set_page_config(page_title="Analyste dynasty", page_icon="🏈", layout="wide")
+    appliquer_style()
     nettoyer_ligues()  # au démarrage du serveur seulement : data/ligues/ repart de zéro
     choix = choix_en_cours()
     if choix is None:
@@ -975,8 +975,8 @@ def main():
             maj = datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc)
     barre_ligue(choix)
     barre_mise_a_jour(maj)
-    st.navigation([st.Page(page_war, title="WAR", default=True),
-                   st.Page(page_alignement, title="Alignement optimal", url_path="alignement")]).run()
+    st.navigation([st.Page(page_war, title="WAR", icon=":material/sports_football:", default=True),
+                   st.Page(page_alignement, title="Alignement optimal", icon=":material/strategy:", url_path="alignement")]).run()
 
 
 main()
