@@ -223,6 +223,8 @@ joueurs superposés aux médianes, alignement optimal et adversaire de la semain
 - **Sous le capot** : `contexte.py` retient la ligue et l'utilisateur de chaque visiteur (deux visiteurs sur deux
   ligues ne se mélangent pas) ; les données et l'optimiseur sont mis en cache par ligue ; une autre ligue que celle
   d'izzi écrit ses fichiers dans `data/ligues/<league_id>/` et calcule une fois son historique à son propre barème.
+  Ce dossier est vidé à chaque démarrage du serveur (une seule fois, jamais pendant qu'un visiteur l'utilise) : il
+  ne grossit pas indéfiniment avec les ligues ouvertes.
   Testé sur 5 ligues du compte d'izzi (10 à 18 équipes, SUPER_FLEX, K et DEF, best ball) : 8 à 17 secondes au
   premier chargement d'une ligue.
 
