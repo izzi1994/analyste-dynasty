@@ -30,8 +30,11 @@ import pandas as pd
 
 from equipe import charger_joueurs
 
-DOSSIER = Path(__file__).parent / "data"
-FICHIER_SORTIE = DOSSIER / "historique.parquet"  # versionné dans le dépôt (DEP-02)
+from contexte import Chemin
+
+# Ligue d'izzi : data/historique.parquet, versionné (DEP-02). Une autre ligue a son propre barème : son historique
+# est calculé dans data/ligues/<league_id>/historique.parquet (donnees_saison.py).
+FICHIER_SORTIE = Chemin("historique.parquet")
 NB_SAISONS = 4
 POSITIONS = ["QB", "RB", "WR", "TE"]
 
@@ -68,7 +71,7 @@ def dernieres_saisons_completes(n):
 
 def bareme_ligue():
     """Règles de pointage de la ligue, lues dans les données nettoyées (US-06)."""
-    ligue = pd.read_parquet(DOSSIER / "clean" / "ligue.parquet")
+    ligue = pd.read_parquet(Chemin("clean/ligue.parquet"))
     colonnes = [c for c in ligue.columns if c.startswith("scoring_settings.")]
     bareme = {c.removeprefix("scoring_settings."): float(ligue[c].iloc[0]) for c in colonnes}
     ignorees = [r for r in NON_CALCULABLES if bareme.get(r)]

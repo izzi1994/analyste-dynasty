@@ -27,10 +27,12 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from contexte import Chemin
+
 URL = "https://api.sleeper.app/projections/nfl/{saison}/{semaine}"
-CACHE = Path("data/raw/projections_sleeper")
-POSITIONS_SLEEPER = ["QB", "RB", "WR", "TE"]
-LIGUE = Path("data/clean/ligue.parquet")
+CACHE = Path(__file__).parent / "data" / "raw" / "projections_sleeper"  # commun à toutes les ligues (barème appliqué après)
+POSITIONS_SLEEPER = ["QB", "RB", "WR", "TE", "K", "DEF"]  # K et DEF pour les ligues qui en alignent
+LIGUE = Chemin("clean/ligue.parquet")  # barème de la ligue courante
 
 
 def bareme() -> dict[str, float]:

@@ -14,7 +14,7 @@ import pandas as pd
 
 # Fonctions et constantes déjà écrites pour collecte.py (US-04 pour infos_joueur)
 # et equipe.py (base des joueurs NFL avec son cache d'un jour).
-from collecte import API, DOSSIER_RAW, LEAGUE_ID, get_json, infos_joueur
+from collecte import API, DOSSIER_RAW, get_json, infos_joueur, league_id
 from equipe import charger_joueurs
 
 
@@ -22,7 +22,7 @@ def collecter_points(semaines, joueurs):
     """Matchups de chaque semaine → une ligne par joueur de chaque effectif."""
     lignes = []
     for semaine in semaines:
-        for equipe in get_json(f"{API}/league/{LEAGUE_ID}/matchups/{semaine}"):
+        for equipe in get_json(f"{API}/league/{league_id()}/matchups/{semaine}"):
             titulaires = set(equipe.get("starters") or []) - {"0"}  # "0" = case vide
             points_joueurs = equipe.get("players_points") or {}
             for pid in equipe.get("players") or []:
@@ -95,14 +95,14 @@ def collecter_transactions(semaines, joueurs):
     """Transactions de chaque semaine (y compris l'intersaison, rangée en semaine 1)."""
     lignes = []
     for semaine in semaines:
-        for t in get_json(f"{API}/league/{LEAGUE_ID}/transactions/{semaine}"):
+        for t in get_json(f"{API}/league/{league_id()}/transactions/{semaine}"):
             lignes.extend(lignes_transaction(t, joueurs))
     df = pd.DataFrame(lignes)
     return df.sort_values(["date", "transaction_id"], kind="stable") if not df.empty else df
 
 
 def main():
-    ligue = get_json(f"{API}/league/{LEAGUE_ID}")
+    ligue = get_json(f"{API}/league/{league_id()}")
     s = ligue["settings"]
     debut = s.get("start_week", 1)
     # last_scored_leg = dernière semaine terminée ; leg = semaine en cours.

@@ -32,12 +32,13 @@ from pathlib import Path
 import nflreadpy as nfl
 import pandas as pd
 
-from collecte import API, LEAGUE_ID, get_json
+from collecte import API, get_json, league_id
+from contexte import Chemin
 from equipe import charger_joueurs
 from historique import POSITIONS, bareme_ligue, points_par_match, table_identifiants
 from war_distributions import scores_equipes
 
-SORTIE = Path("data/processed/references_semaines.csv")
+SORTIE = Chemin("processed/references_semaines.csv")
 CASES_FLEX = ["FLEX", "WRRB_FLEX", "SUPER_FLEX"]   # cases flexibles (comptées dans N, comme à US-11)
 CASES_LIGNE_FLEX = ["FLEX", "WRRB_FLEX"]           # cases de la ligne FLEX du fichier
 POSITIONS_LIGNE_FLEX = ["RB", "WR", "TE"]
@@ -65,7 +66,7 @@ def titulaires_alignes(semaines, cases, joueurs_sleeper):
     """Une ligne par titulaire aligné : semaine, équipe, case, joueur, position, points (Sleeper)."""
     lignes = []
     for semaine in semaines:
-        for equipe in get_json(f"{API}/league/{LEAGUE_ID}/matchups/{semaine}"):
+        for equipe in get_json(f"{API}/league/{league_id()}/matchups/{semaine}"):
             for case, pid, pts in zip(cases, equipe.get("starters") or [], equipe.get("starters_points") or []):
                 if pid == "0":  # case laissée vide : 0 point, mais aucun joueur à compter
                     continue
@@ -112,7 +113,7 @@ def references(titulaires, rempl):
 
 
 def main():
-    reglages = get_json(f"{API}/league/{LEAGUE_ID}")
+    reglages = get_json(f"{API}/league/{league_id()}")
     cases = [c for c in reglages["roster_positions"] if c != "BN"]
     joueurs_sleeper = charger_joueurs()
 

@@ -7,6 +7,9 @@ Utilisation :
 Deux sortes de données :
 - les saisons passées changent rarement : data/historique.parquet est versionné dans le dépôt (python historique.py
   pour le refaire) ;
+Ligue : celle du contexte (contexte.py) ; sans contexte, celle d'izzi, dans data/. Une autre ligue écrit dans
+data/ligues/<league_id>/.
+
 - la saison en cours change chaque semaine : rien n'est versionné, tout est refait ici, dans l'ordre de la chaîne
   du README. Les fichiers intermédiaires sont écrits dans data/ comme quand on lance les scripts un par un : dans le
   cloud, ce disque est temporaire, et il est refait à chaque démarrage.
@@ -15,6 +18,8 @@ Deux sortes de données :
     1. collecte          ligue, gérants, rosters, alignements (API Sleeper) et base des joueurs NFL (cache 24 h)
     2. collecte_saison   points de chaque semaine jouée (matchups) et transactions
     3. nettoyage         data/clean/*.parquet (le barème de la ligue y est lu)
+       historique        saisons passées au barème de la ligue : versionné pour celle d'izzi, calculé une fois
+                         pour une autre ligue (multi-utilisateur, contexte.py)
     4. war_distributions moyenne et écart-type des scores d'équipe de chaque semaine (sans le graphique PNG)
     5. war_references    titulaire moyen et remplaçant de chaque position (stats nflverse)
     6. war               WAR de chaque joueur et de chaque semaine → data/processed/war_hebdo.csv
@@ -31,11 +36,19 @@ import pandas as pd
 
 import collecte
 import collecte_saison
+import historique
 import nettoyage
 import projections
 import war
 import war_distributions
 import war_references
+
+
+def historique_de_la_ligue():
+    """Saisons passées au barème de la ligue. Celui d'izzi est versionné (data/historique.parquet) ; pour une autre
+    ligue, il est calculé une fois (4 saisons nflverse) dans data/ligues/<league_id>/historique.parquet."""
+    if not historique.FICHIER_SORTIE.exists():
+        historique.main()
 
 
 def projections_semaine():
@@ -47,6 +60,7 @@ ETAPES = [
     ("collecte", collecte.main),
     ("collecte_saison", collecte_saison.main),
     ("nettoyage", nettoyage.main),
+    ("historique", historique_de_la_ligue),
     ("war_distributions", lambda: war_distributions.main(avec_graphique=False)),
     ("war_references", war_references.main),
     ("war", war.main),

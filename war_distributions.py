@@ -21,20 +21,35 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 
+from contexte import Chemin, courant
 from rapport import MOI
 
-ENTREE = Path("data/raw/points_semaines.csv")
-SORTIE = Path("data/processed/distributions_semaines.csv")
+ENTREE = Chemin("raw/points_semaines.csv")
+SORTIE = Chemin("processed/distributions_semaines.csv")
 GRAPHIQUE = Path("graphiques/18_distributions_semaines.png")
 
 
-def roster_id_moi(pseudo: str = MOI) -> int:
-    """roster_id de l'équipe d'un gérant, retrouvé par son nom d'utilisateur Sleeper (izzi par défaut ; un autre
-    gérant pour la page personnalisée d'app_war.py)."""
-    gerants = pd.read_csv("data/raw/gerants.csv", dtype={"user_id": str})
-    rosters = pd.read_csv("data/raw/rosters.csv", dtype={"owner_id": str})
-    user_id = gerants.loc[gerants.display_name == pseudo, "user_id"].iloc[0]
-    return int(rosters.loc[rosters.owner_id == user_id, "roster_id"].iloc[0])
+def roster_id_moi(pseudo: str | None = None) -> int:
+    """roster_id de l'équipe d'un gérant de la ligue courante. Sans pseudo : l'utilisateur courant (contexte.py),
+    retrouvé par son user_id s'il est connu (application : propriétaire ou co-gérant du roster), sinon par son nom
+    affiché (izzi pour les scripts). Avec un pseudo : le gérant de ce nom affiché. LookupError s'il n'a pas d'équipe
+    dans la ligue."""
+    gerants = pd.read_csv(Chemin("raw/gerants.csv"), dtype={"user_id": str})
+    rosters = pd.read_csv(Chemin("raw/rosters.csv"), dtype={"owner_id": str, "co_owners": str})
+    ctx = courant()
+    if pseudo is None and ctx.user_id:
+        user_id = ctx.user_id
+    else:
+        pseudo = pseudo or ctx.pseudo
+        trouves = gerants.loc[gerants.display_name.str.lower() == pseudo.lower(), "user_id"]
+        if trouves.empty:
+            raise LookupError(f"{pseudo} n'est pas gérant de cette ligue")
+        user_id = trouves.iloc[0]
+    co = rosters["co_owners"].fillna("").str.split(";") if "co_owners" in rosters else pd.Series([[]] * len(rosters))
+    a_lui = (rosters.owner_id == user_id) | co.map(lambda c: user_id in c)
+    if not a_lui.any():
+        raise LookupError(f"{pseudo or ctx.pseudo} n'a pas d'équipe dans cette ligue")
+    return int(rosters.loc[a_lui, "roster_id"].iloc[0])
 
 
 def scores_equipes(chemin: Path = ENTREE) -> pd.DataFrame:

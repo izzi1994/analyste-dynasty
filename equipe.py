@@ -12,7 +12,7 @@ from pathlib import Path
 
 import requests
 
-LEAGUE_ID = "1328439004818853888"
+from contexte import LIGUE_DEFAUT as LEAGUE_ID, league_id  # ligue courante (multi-utilisateur)
 API = "https://api.sleeper.app/v1"
 EQUIPE_PAR_DEFAUT = "Twin Towers"
 
@@ -43,8 +43,8 @@ def charger_joueurs():
 
 def trouver_roster(recherche):
     """Trouve le roster dont le nom d'équipe ou le pseudo du propriétaire correspond."""
-    utilisateurs = get_json(f"{API}/league/{LEAGUE_ID}/users")
-    rosters = get_json(f"{API}/league/{LEAGUE_ID}/rosters")
+    utilisateurs = get_json(f"{API}/league/{league_id()}/users")
+    rosters = get_json(f"{API}/league/{league_id()}/rosters")
     par_id = {u["user_id"]: u for u in utilisateurs}
 
     for roster in rosters:
@@ -74,7 +74,7 @@ def decrire(joueurs, pid):
 def main():
     recherche = sys.argv[1] if len(sys.argv) > 1 else EQUIPE_PAR_DEFAUT
     roster, nom_equipe, pseudo = trouver_roster(recherche)
-    ligue = get_json(f"{API}/league/{LEAGUE_ID}")
+    ligue = get_json(f"{API}/league/{league_id()}")
     joueurs = charger_joueurs()
 
     s = roster["settings"]

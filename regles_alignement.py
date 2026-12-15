@@ -31,12 +31,15 @@ from pathlib import Path
 import pandas as pd
 
 from equipe import charger_joueurs
-from ligue import API, LEAGUE_ID, get_json
+from contexte import Chemin, league_id
+from ligue import API, get_json
 
-LIGUE = Path("data/raw/ligue.csv")
-ROSTER_JOUEURS = Path("data/raw/roster_joueurs.csv")
-SORTIE = Path("data/processed/regles_alignement.json")
+LIGUE = Chemin("raw/ligue.csv")
+ROSTER_JOUEURS = Chemin("raw/roster_joueurs.csv")
+SORTIE = Chemin("processed/regles_alignement.json")
 POSITIONS = ["QB", "RB", "WR", "TE"]
+POSITIONS_SPECIALES = ["K", "DEF"]  # alignées et projetées (Sleeper), mais sans WAR
+CASES_IDP = {"DL", "LB", "DB", "IDP_FLEX"}  # ligues non supportées par l'application
 
 # Codes de case Sleeper → positions admises (offensives et K/DEF/IDP, pour qu'un autre format soit lu sans erreur).
 ADMISES = {
@@ -56,7 +59,7 @@ BANC = "BN"
 def lire_regles(api: bool = False) -> dict:
     """Cases titulaires (ordre Sleeper) avec leurs positions admises, et tailles du banc, de l'IR et du taxi."""
     if api:
-        ligue = get_json(f"{API}/league/{LEAGUE_ID}")
+        ligue = get_json(f"{API}/league/{league_id()}")
         codes, reglages = ligue["roster_positions"], ligue["settings"]
         ir, taxi, source = reglages.get("reserve_slots", 0), reglages.get("taxi_slots", 0), "API Sleeper"
     else:
@@ -85,9 +88,10 @@ def bornes_par_position(regles: dict) -> pd.DataFrame:
 
 
 def positions_joueur(joueur: dict) -> list[str]:
-    """Positions offensives où un joueur Sleeper peut être aligné : sa position et ses fantasy_positions."""
+    """Positions où un joueur Sleeper peut être aligné : sa position et ses fantasy_positions, parmi QB, RB, WR, TE
+    et, pour les ligues qui en ont, K et DEF. Les positions défensives individuelles (IDP) ne sont pas gérées."""
     candidates = [joueur.get("position"), *(joueur.get("fantasy_positions") or [])]
-    return [p for p in POSITIONS if p in candidates]
+    return [p for p in POSITIONS + POSITIONS_SPECIALES if p in candidates]
 
 
 def verifier_alignements(regles: dict, joueurs_sleeper: dict) -> pd.DataFrame:

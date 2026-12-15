@@ -78,15 +78,16 @@ from scipy.optimize import linear_sum_assignment
 from scipy.stats import norm
 
 from equipe import CACHE_JOUEURS, charger_joueurs
-from ligue import API, LEAGUE_ID, get_json
+from contexte import Chemin, courant, league_id
+from ligue import API, get_json
 from projections import SORTIE_POSITIONS as ECARTS_TYPES_POSITIONS
 from projections_sleeper import points_projetes, statuts_blessure
 from rapport import MOI
 from regles_alignement import ROSTER_JOUEURS, lire_regles, positions_joueur
 from war_distributions import roster_id_moi
 
-PROJECTIONS = Path("data/processed/projections_semaine.csv")
-SORTIE = Path(f"data/processed/alignement_{MOI}.csv")
+PROJECTIONS = Chemin("processed/projections_semaine.csv")
+SORTIE = Chemin(f"processed/alignement_{MOI}.csv")
 BLESSES = {"Out", "IR", "Sus", "PUP", "NA", "COV"}  # exclus d'office (suspendu, PUP, non disponible, Covid)
 A_SURVEILLER = {"Questionable", "Doubtful"}  # alignables, avec avertissement et remplaçant de secours
 EQUIPES_SLEEPER_NFLVERSE = {"LAR": "LA"}  # codes d'équipe qui diffèrent entre Sleeper et nflverse
@@ -101,7 +102,7 @@ def roster_moi(hors_ligne: bool, cases: list[dict], rid: int | None = None) -> d
     data/raw. alignement_actuel : sleeper_id du titulaire de chaque case, dans l'ordre des cases ("" si vide)."""
     rid = roster_id_moi() if rid is None else rid
     if not hors_ligne:
-        roster = next(r for r in get_json(f"{API}/league/{LEAGUE_ID}/rosters") if r["roster_id"] == rid)
+        roster = next(r for r in get_json(f"{API}/league/{league_id()}/rosters") if r["roster_id"] == rid)
         starters = list(roster.get("starters") or [])
         actuel = [("" if p == "0" else p) for p in (starters + [""] * len(cases))[:len(cases)]]
         return {"source": "API Sleeper (en direct)", "joueurs": roster.get("players") or [],
@@ -146,7 +147,7 @@ def candidats(roster: dict, joueurs_sleeper: dict, projections: pd.DataFrame, by
             ecarte = "sans équipe NFL"
         else:
             ecarte = ""
-        lignes.append({"sleeper_id": pid, "nom": j.get("full_name") or pid, "positions": positions_joueur(j),
+        lignes.append({"sleeper_id": pid, "nom": j.get("full_name") or " ".join(filter(None, [j.get("first_name"), j.get("last_name")])) or pid, "positions": positions_joueur(j),
                        "equipe_nfl": equipe, "blessure": blessure, "ecarte": ecarte,
                        "projection": projections["projection"].get(pid, np.nan),
                        "source": projections["source"].get(pid, "") if "source" in projections else "",
@@ -221,8 +222,8 @@ def meilleurs_alignements(cases: list[dict], d: pd.DataFrame, n: int = N_ALIGNEM
 
 def nom_equipe(rid: int) -> str:
     """« Nom d'équipe (pseudo) » d'un roster, comme dans war_hebdo.csv."""
-    rosters = pd.read_csv("data/raw/rosters.csv", dtype={"owner_id": str})
-    gerants = pd.read_csv("data/raw/gerants.csv", dtype={"user_id": str})
+    rosters = pd.read_csv(Chemin("raw/rosters.csv"), dtype={"owner_id": str})
+    gerants = pd.read_csv(Chemin("raw/gerants.csv"), dtype={"user_id": str})
     owner = rosters.loc[rosters["roster_id"] == rid, "owner_id"].iloc[0]
     g = gerants[gerants["user_id"] == owner].iloc[0]
     return (g["team_name"] if isinstance(g.get("team_name"), str) else g["display_name"]) + f" ({g['display_name']})"
@@ -234,7 +235,7 @@ def adversaire(semaine: int, joueurs_sleeper: dict, projections: pd.DataFrame, b
     alignement par points projetés : nom, titulaires, μ et σ² de son score. None si l'équipe n'a pas de match cette
     semaine (éliminée des séries, par exemple)."""
     rid = roster_id_moi() if rid is None else rid
-    matchups = get_json(f"{API}/league/{LEAGUE_ID}/matchups/{semaine}")
+    matchups = get_json(f"{API}/league/{league_id()}/matchups/{semaine}")
     match = next((m.get("matchup_id") for m in matchups if m["roster_id"] == rid), None)
     rid_adv = next((m["roster_id"] for m in matchups
                     if match is not None and m.get("matchup_id") == match and m["roster_id"] != rid), None)
@@ -274,7 +275,7 @@ def explication_victoire(r: dict) -> str:
     t = v["tableau"]
     pts, vic = t.iloc[0], t.iloc[v["choix"]]
     ecart = pts["points"] - adv["mu"]
-    qui = r.get("pseudo", MOI)
+    qui = r.get("pseudo") or courant().pseudo
     statut = (f"{qui} est favori de {ecart:.1f} pts" if ecart > 0 else f"{qui} est outsider de {-ecart:.1f} pts")
     if v["choix"] == 0:
         return (f"Les deux modes choisissent le même alignement : {statut}, et aucun des {len(t) - 1} alignements "
@@ -326,15 +327,17 @@ def projections_semaine(projections_csv: pd.DataFrame, semaine: int) -> tuple[pd
     return projections, {"sleeper": not erreur, "erreur": erreur}
 
 
-def calculer(hors_ligne: bool = False, pseudo: str = MOI) -> dict:
+def calculer(hors_ligne: bool = False, pseudo: str | None = None) -> dict:
     """Tout le calcul de l'optimiseur, pour ce script et pour la page « Alignement optimal » d'app_war.py.
 
     Rend : semaine, cases, d (une ligne par joueur du roster, avec sa case recommandée), alignement_actuel
     (sleeper_id par case), bye, adversaire et victoire (mode victoire max, None hors ligne), plans de secours des titulaires incertains (index de d → plan), et les heures de mise
     à jour (roster, base des joueurs Sleeper, projections).
-    pseudo : le gérant dont on optimise l'équipe (izzi par défaut ; n'importe quel gérant dans app_war.py).
+    pseudo : le gérant dont on optimise l'équipe ; par défaut l'utilisateur courant (contexte.py : izzi pour le script,
+    l'utilisateur connecté dans app_war.py).
     """
     rid = roster_id_moi(pseudo)
+    pseudo = pseudo or courant().pseudo
     projections_csv = pd.read_csv(PROJECTIONS, dtype={"sleeper_id": str})
     semaine = int(projections_csv["semaine"].iloc[0])
     if "ecart_type" not in projections_csv:

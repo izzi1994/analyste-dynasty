@@ -20,9 +20,11 @@ import pandas as pd
 
 from equipe import charger_joueurs
 
-DOSSIER = Path(__file__).parent / "data"
-DOSSIER_RAW = DOSSIER / "raw"
-DOSSIER_CLEAN = DOSSIER / "clean"
+from contexte import Chemin
+
+# Dossiers de la ligue courante : data/ pour la ligue d'izzi, data/ligues/<league_id>/ pour une autre.
+DOSSIER_RAW = Chemin("raw")
+DOSSIER_CLEAN = Chemin("clean")
 
 # Identifiants Sleeper : des codes, pas des nombres. Lus en texte pour ne pas devenir
 # 7607.0 quand la colonne a des trous, ni casser sur une défense ("KC").

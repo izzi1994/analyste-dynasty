@@ -101,20 +101,21 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from contexte import Chemin
 from equipe import charger_joueurs
 from projections_sleeper import bareme, points_projetes
 from rapport import MOI, POSITIONS
 from war import SORTIE as WAR_HEBDO
 
-SORTIE = Path("data/processed/projections_semaine.csv")
-SORTIE_POSITIONS = Path("data/processed/ecarts_types_positions.csv")
+SORTIE = Chemin("processed/projections_semaine.csv")
+SORTIE_POSITIONS = Chemin("processed/ecarts_types_positions.csv")
 PSEUDO_MATCHS = 8  # poids (en matchs) de la variance de position dans l'écart-type d'un joueur
 PSEUDO_TESTES = [1, 2, 4, 6, 8, 12, 20, 50]
 POIDS_RECENT = 0.1  # part de la moyenne des 3 derniers matchs ; le reste va à la moyenne saison
 DERNIERS_MATCHS = 3
 POIDS_TESTES = [0.0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
 AGENTS_LIBRES = "agent libre"
-HISTORIQUE = Path("data/historique.parquet")  # versionné dans le dépôt (DEP-02)
+HISTORIQUE = Chemin("historique.parquet")  # data/historique.parquet versionné (DEP-02), ou celui de la ligue
 A_PRIORI_MATCHS = 3  # poids (en matchs) de la saison précédente dans la projection
 A_PRIORI_TESTES = [0, 1, 2, 3, 4, 6]
 MIN_MATCHS_A_PRIORI = 4  # matchs joués la saison précédente pour reprendre ses points par match

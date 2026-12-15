@@ -47,21 +47,22 @@ import nflreadpy as nfl
 import pandas as pd
 from scipy.stats import norm
 
+from contexte import Chemin, courant
 from equipe import charger_joueurs
 from war_distributions import roster_id_moi
 from war_references import stats_semaine
 
-DISTRIBUTIONS = Path("data/processed/distributions_semaines.csv")
-REFERENCES = Path("data/processed/references_semaines.csv")
-SORTIE = Path("data/processed/war_hebdo.csv")
+DISTRIBUTIONS = Chemin("processed/distributions_semaines.csv")
+REFERENCES = Chemin("processed/references_semaines.csv")
+SORTIE = Chemin("processed/war_hebdo.csv")
 MIN_MATCHS_ECART = 4
 
 
 def equipes_fantasy():
     """player_id Sleeper → nom de l'équipe fantasy qui l'a sur son roster aujourd'hui."""
-    roster = pd.read_csv("data/raw/roster_joueurs.csv", dtype={"player_id": str})
-    rosters = pd.read_csv("data/raw/rosters.csv", dtype={"owner_id": str})
-    gerants = pd.read_csv("data/raw/gerants.csv", dtype={"user_id": str})
+    roster = pd.read_csv(Chemin("raw/roster_joueurs.csv"), dtype={"player_id": str})
+    rosters = pd.read_csv(Chemin("raw/rosters.csv"), dtype={"owner_id": str})
+    gerants = pd.read_csv(Chemin("raw/gerants.csv"), dtype={"user_id": str})
     noms = rosters.merge(gerants, left_on="owner_id", right_on="user_id")
     noms["equipe_fantasy"] = noms["team_name"].fillna(noms["display_name"]) + " (" + noms["display_name"] + ")"
     return roster.merge(noms[["roster_id", "equipe_fantasy"]], on="roster_id").set_index("player_id")
@@ -176,7 +177,7 @@ def main():
           f"({len(resume)} joueurs)\n\nTop 15 :")
     print(affichage[colonnes_resume].head(15).to_string(index=False))
     moi = set(roster.index[roster["roster_id"] == roster_id_moi()])
-    print("\nJoueurs d'izzi (roster actuel) :")
+    print(f"\nJoueurs de {courant().pseudo} (roster actuel) :")
     print(affichage.loc[resume["sleeper_id"].isin(moi), colonnes_resume].to_string(index=False))
     print(f"\n10 plus grands écarts WAR par match × matchs possibles − WAR total "
           f"(victoires perdues aux absences, au moins {MIN_MATCHS_ECART} matchs joués) :")

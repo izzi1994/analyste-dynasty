@@ -17,10 +17,16 @@ la dernière mise à jour, automatique ou non. Pendant le chargement, un indicat
 Toutes les heures affichées sont en heure de l'Est (America/Toronto, heure normale ou avancée selon la date) : le
 serveur, lui, est en UTC dans le cloud.
 
-Équipe personnalisée : en haut de la barre latérale, « Mon équipe » choisit le gérant dont l'application suit
-l'équipe, sur les deux pages : indicateurs, joueurs surlignés, joueurs superposés et alignement optimal avec son
-adversaire. Le choix est gardé dans l'adresse (?equipe=pseudo Sleeper) : chaque gérant peut mettre son lien en
-favori. Sans paramètre, c'est izzi. Plus bas dans les textes, « izzi » désigne l'équipe choisie.
+Multi-utilisateur : une page d'accueil demande le nom d'utilisateur Sleeper, retrouve son user_id puis ses ligues NFL
+de la saison en cours (comptes.py), et l'utilisateur choisit sa ligue dans un menu. L'application suit alors cette
+ligue et l'équipe de l'utilisateur dans cette ligue, sur les deux pages : indicateurs, joueurs surlignés, joueurs
+superposés, alignement optimal et adversaire. Le choix est gardé dans st.session_state et dans l'adresse
+(?user=nom&league=identifiant) : un lien partagé rouvre directement la bonne ligue. L'ancien lien ?equipe=pseudo
+ouvre la ligue d'izzi pour ce gérant. Les données et l'optimiseur sont mis en cache par ligue (league_id) ; les
+fichiers d'une autre ligue que celle d'izzi vont dans data/ligues/<league_id>/ (contexte.py). Erreurs prévues, avec
+un message clair : nom introuvable, aucune ligue NFL cette saison, utilisateur absent de la ligue, ligue non
+supportée (joueurs défensifs individuels, saison pas commencée). Plus bas dans les textes, « izzi » désigne
+l'utilisateur connecté.
 
 Barre latérale : positions (choix multiple), équipe du classement (mon équipe par défaut, une autre, « Toute la
 ligue » ou les agents libres) et recherche par nom.
@@ -83,13 +89,16 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+import comptes
+from contexte import LIGUE_DEFAUT, Chemin, activer, courant
 from donnees_saison import preparer
-from rapport import MOI
-from optimiseur import A_SURVEILLER, N_ALIGNEMENTS, calculer, explication_victoire, texte_plan
+from optimiseur import A_SURVEILLER, N_ALIGNEMENTS, calculer, explication_victoire, nom_equipe, texte_plan
+from war_distributions import roster_id_moi
 from war import MIN_MATCHS_ECART, SORTIE as WAR_HEBDO, mesures_saison
 
 TOUTE_LA_LIGUE = "Toute la ligue"
-PARAM_EQUIPE = "equipe"  # paramètre d'adresse de l'équipe choisie : ?equipe=pseudo
+PARAM_USER, PARAM_LIGUE = "user", "league"  # adresse : ?user=nom Sleeper&league=league_id
+PARAM_EQUIPE = "equipe"  # ancien lien (?equipe=pseudo) : ce gérant, dans la ligue d'izzi
 AGENTS_LIBRES = "agent libre"
 # Palette catégorielle distincte et lisible en clair comme en sombre (8 joueurs au plus à la fois).
 COULEURS = ["#2a6fdb", "#e8743b", "#19a979", "#d64550", "#8e6bd6", "#b8860b", "#13a4b4", "#c45ab3"]
@@ -436,18 +445,35 @@ def heure_est(moment: datetime, format: str = "%d/%m à %H:%M") -> str:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)  # l'indicateur de chargement est dans main()
-def donnees_saison() -> dict:
-    """Saison en cours rechargée depuis les API, une fois par heure au plus (DEP-02)."""
+def donnees_saison(league_id: str) -> dict:
+    """Saison en cours de la ligue rechargée depuis les API, une fois par heure au plus (DEP-02), un cache par
+    ligue. league_id fait la clé du cache ; la ligue elle-même est celle du contexte, activée dans main()."""
+    assert league_id == courant().league_id
     return preparer()
 
 
-def equipes_ligue() -> dict[str, str]:
-    """pseudo Sleeper du gérant → « Nom d'équipe (pseudo) », comme dans war_hebdo.csv, triés par nom d'équipe."""
-    rosters = pd.read_csv("data/raw/rosters.csv", dtype={"owner_id": str})
-    gerants = pd.read_csv("data/raw/gerants.csv", dtype={"user_id": str})
-    g = gerants[gerants["user_id"].isin(rosters["owner_id"])]
-    noms = g["team_name"].fillna(g["display_name"]) + " (" + g["display_name"] + ")"
-    return dict(sorted(zip(g["display_name"], noms), key=lambda e: e[1].lower()))
+@st.cache_data(ttl=3600, show_spinner=False)
+def comptes_utilisateur(nom: str) -> dict:
+    """Utilisateur Sleeper, saison NFL en cours et ses ligues NFL de la saison (ErreurCompte sinon)."""
+    u = comptes.utilisateur(nom)
+    saison = comptes.saison_nfl()
+    return {**u, "saison": saison, "ligues": comptes.ligues(u["user_id"], saison)}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def ouvrir_ligue(nom: str, league_id: str) -> dict:
+    """Vérifie un couple (utilisateur, ligue), venu du menu ou d'un lien partagé : utilisateur existant, ligue
+    existante et supportée, utilisateur gérant d'une équipe de la ligue. Rend le choix à garder en session."""
+    u = comptes.utilisateur(nom)
+    l = comptes.ligue(league_id)
+    probleme = comptes.probleme(l)
+    if probleme:
+        raise comptes.ErreurCompte(probleme)
+    if not comptes.membre(league_id, u["user_id"]):
+        raise comptes.ErreurCompte(f"{u['display_name']} n'a pas d'équipe dans la ligue « {l.get('name')} ».")
+    return {"user": u["username"], "user_id": u["user_id"], "pseudo": u["display_name"],
+            "league_id": str(league_id), "ligue": l.get("name") or str(league_id), "saison": str(l.get("season")),
+            "equipes": l.get("total_rosters"), "best_ball": comptes.best_ball(l)}
 
 
 def de(pseudo: str) -> str:
@@ -455,32 +481,91 @@ def de(pseudo: str) -> str:
     return f"d'{pseudo}" if pseudo[:1].lower() in "aeiouyhàâéèêîôû" else f"de {pseudo}"
 
 
-def choisir_equipe() -> None:
-    """Sélecteur « Mon équipe » en haut de la barre latérale, commun aux deux pages. Valeur initiale : l'équipe de
-    l'adresse (?equipe=pseudo, sans tenir compte des majuscules), sinon izzi. Le choix est réécrit dans l'adresse à
-    chaque affichage, pour que le lien reste personnel d'une page à l'autre."""
-    try:
-        equipes = equipes_ligue()
-    except FileNotFoundError:  # aucune donnée chargée : on reste sur izzi
-        st.session_state["mon_equipe"] = MOI
-        return
-    demandee = str(st.query_params.get(PARAM_EQUIPE, "")).lower()
-    par_minuscules = {p.lower(): p for p in equipes}
-    if "mon_equipe" not in st.session_state or st.session_state["mon_equipe"] not in equipes:
-        st.session_state["mon_equipe"] = par_minuscules.get(demandee, MOI if MOI in equipes else next(iter(equipes)))
-    pseudo = st.sidebar.selectbox("Mon équipe", list(equipes), format_func=equipes.get, key="mon_equipe",
-                                  help="L'application suit cette équipe sur les deux pages. Le lien de la page "
-                                       "garde ce choix : mets-le en favori.")
-    st.query_params[PARAM_EQUIPE] = pseudo
-
-
 def mon_equipe() -> tuple[str, str]:
-    """(pseudo, « Nom d'équipe (pseudo) ») de l'équipe choisie dans la barre latérale."""
-    pseudo = st.session_state.get("mon_equipe", MOI)
+    """(pseudo, « Nom d'équipe (pseudo) ») de l'utilisateur connecté, dans la ligue courante."""
+    pseudo = courant().pseudo
     try:
-        return pseudo, equipes_ligue().get(pseudo, pseudo)
-    except FileNotFoundError:
+        return pseudo, nom_equipe(roster_id_moi())
+    except (FileNotFoundError, LookupError, IndexError):
         return pseudo, pseudo
+
+
+def choix_en_cours() -> dict | None:
+    """Ligue et utilisateur choisis : ceux de la session, sinon ceux de l'adresse (lien partagé), vérifiés.
+    None s'il n'y en a pas encore (page d'accueil) ; une erreur de lien est gardée pour l'accueil."""
+    params = st.query_params
+    nom = params.get(PARAM_USER) or params.get(PARAM_EQUIPE)
+    league_id = params.get(PARAM_LIGUE) or (LIGUE_DEFAUT if params.get(PARAM_EQUIPE) else None)
+    choix = st.session_state.get("choix")
+    if choix and (not nom or (nom.lower(), league_id) == (choix["user"].lower(), choix["league_id"])):
+        return choix
+    if nom and league_id:  # lien partagé, ou adresse modifiée à la main
+        try:
+            with st.spinner(f"Ouverture de la ligue pour {nom}…"):
+                st.session_state["choix"] = ouvrir_ligue(nom.strip().lower(), str(league_id).strip())
+            return st.session_state["choix"]
+        except comptes.ErreurCompte as erreur:
+            st.session_state["erreur_lien"] = str(erreur)
+            st.session_state["nom_saisi"] = nom
+            st.query_params.clear()
+    return None
+
+
+def page_accueil() -> None:
+    """Nom d'utilisateur Sleeper → ses ligues NFL de la saison → choix de la ligue."""
+    st.title("Analyste dynasty")
+    st.markdown("Le **WAR** (victoires au-dessus du remplaçant) de chaque joueur de ta ligue et l'**alignement "
+                "optimal** de ta semaine, calculés à partir de tes données Sleeper.")
+    if "erreur_lien" in st.session_state:
+        st.error(f"Le lien n'a pas pu être ouvert : {st.session_state.pop('erreur_lien')}")
+    with st.form("formulaire_compte"):
+        nom = st.text_input("Ton nom d'utilisateur Sleeper", value=st.session_state.get("nom_saisi", ""),
+                            placeholder="ex. izzi", help="Celui de ton profil Sleeper, pas le nom de ton équipe.")
+        chercher = st.form_submit_button("Chercher mes ligues", type="primary")
+    if chercher:
+        st.session_state["nom_saisi"] = nom
+        st.session_state.pop("compte", None)
+        try:
+            with st.spinner("Recherche du compte et de ses ligues sur Sleeper…"):
+                st.session_state["compte"] = comptes_utilisateur(nom.strip().lower())
+        except comptes.ErreurCompte as erreur:
+            st.error(str(erreur))
+    compte = st.session_state.get("compte")
+    if not compte:
+        return
+    ligues = {l["league_id"]: l for l in compte["ligues"]}
+    def libelle(lid: str) -> str:
+        l = ligues[lid]
+        details = [f"{l.get('total_rosters')} équipes"] + (["best ball"] if comptes.best_ball(l) else [])
+        probleme = comptes.probleme(l)
+        return f"{l.get('name')} ({', '.join(details)})" + (" — non supportée" if probleme else "")
+    st.success(f"{compte['display_name']} : {len(ligues)} ligue{'s' if len(ligues) > 1 else ''} NFL en "
+               f"{compte['saison']}.")
+    lid = st.selectbox("Ta ligue", list(ligues), format_func=libelle)
+    probleme = comptes.probleme(ligues[lid])
+    if probleme:
+        st.warning(probleme)
+    if st.button("Ouvrir cette ligue", type="primary", disabled=bool(probleme)):
+        try:
+            with st.spinner("Vérification de la ligue…"):
+                st.session_state["choix"] = ouvrir_ligue(compte["username"].lower(), lid)
+        except comptes.ErreurCompte as erreur:
+            st.error(str(erreur))
+            return
+        st.query_params.from_dict({PARAM_USER: compte["username"], PARAM_LIGUE: lid})
+        st.rerun()
+
+
+def barre_ligue(choix: dict) -> None:
+    """Ligue et équipe en cours dans la barre latérale, lien à partager et bouton pour changer de ligue."""
+    barre = st.sidebar.container(border=True)
+    barre.markdown(f"**{choix['ligue']}** · {choix['saison']}  \n{mon_equipe()[1]}")
+    if barre.button("Changer de ligue", icon=":material/swap_horiz:", width="stretch"):
+        for cle in ("choix", "compte"):
+            st.session_state.pop(cle, None)
+        st.session_state["nom_saisi"] = choix["user"]
+        st.query_params.clear()
+        st.rerun()
 
 
 def barre_mise_a_jour(maj: datetime | None) -> None:
@@ -499,8 +584,9 @@ def barre_mise_a_jour(maj: datetime | None) -> None:
             barre.warning(f"Données mises à jour il y a moins de 5 minutes : prochaine mise à jour possible à "
                           f"{heure_est(prochaine, '%H:%M')} (dans {max(attente, 1):.0f} min).")
         else:
-            donnees_saison.clear()
-            optimisation.clear()  # l'optimiseur relit les projections recalculées
+            ctx = courant()
+            donnees_saison.clear(ctx.league_id)  # cette ligue seulement : les autres gardent leur cache
+            optimisation.clear(ctx.league_id, ctx.user_id)  # l'optimiseur relit les projections recalculées
             st.rerun()
 
 
@@ -508,9 +594,10 @@ def page_war():
     st.title("WAR : victoires au-dessus du remplaçant")
 
     if not WAR_HEBDO.exists():
-        st.error(f"{WAR_HEBDO} est introuvable : le chargement de la saison a échoué (voir le message plus haut).")
+        st.error("Les données de cette ligue sont introuvables : le chargement de la saison a échoué (voir le message "
+                 "plus haut).")
         st.stop()
-    hebdo, resume = charger(WAR_HEBDO, WAR_HEBDO.stat().st_mtime)
+    hebdo, resume = charger(WAR_HEBDO.resoudre(), WAR_HEBDO.stat().st_mtime)  # chemin de la ligue : clé du cache
     semaines = hebdo["semaine"]
     st.caption(f"Semaines {semaines.min()} à {semaines.max()} · {len(resume)} joueurs · données du "
                f"{heure_est(datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc))} (heure de l'Est) · "
@@ -671,9 +758,10 @@ def page_war():
 
 
 @st.cache_data(ttl=300, show_spinner="Lecture du roster Sleeper et optimisation…")
-def optimisation(pseudo: str) -> dict:
-    """Optimiseur de l'équipe du gérant pseudo, gardé 5 minutes par équipe."""
-    return calculer(pseudo=pseudo)
+def optimisation(league_id: str, user_id: str) -> dict:
+    """Optimiseur de l'équipe de l'utilisateur dans la ligue (celle du contexte), gardé 5 minutes par couple."""
+    assert (league_id, user_id) == (courant().league_id, courant().user_id)
+    return calculer()
 
 
 COULEUR_CHANGEMENT = {"sort": "#fde0df", "entre": "#d9f2e3", "change de case": "#e3ecfa"}
@@ -718,8 +806,8 @@ def section_victoire(r: dict) -> None:
     """Alignements « points max » et « victoire max » côte à côte, probabilités de victoire et explication."""
     st.subheader("Points max ou victoire max")
     if r["victoire"] is None:
-        st.info(f"Mode victoire max indisponible : {r['pseudo']} n'a pas de match cette semaine dans Sleeper "
-                "(éliminé des séries, ou semaine de repos).")
+        st.info(f"Mode victoire max indisponible : {r['pseudo']} n'a pas d'adversaire cette semaine dans Sleeper "
+                "(éliminé des séries, semaine de repos, ou ligue sans matchs face à face).")
         return
     d, adv, v = r["d"], r["adversaire"], r["victoire"]
     tableau = v["tableau"]
@@ -757,14 +845,18 @@ def section_victoire(r: dict) -> None:
 
 def page_alignement():
     pseudo, _ = mon_equipe()
+    ctx = courant()
     st.title(f"Alignement optimal {de(pseudo)}")
+    if st.session_state.get("choix", {}).get("best_ball"):
+        st.info("Ligue best ball : Sleeper aligne lui-même, après les matchs, les joueurs qui ont marqué le plus. "
+                "Il n'y a pas d'alignement à fixer ; la page montre le meilleur alignement projeté de la semaine.")
     col_titre, col_bouton = st.columns([5, 1])
     if col_bouton.button("Actualiser", help="Relit le roster Sleeper et relance l'optimiseur."):
-        optimisation.clear()
+        optimisation.clear(ctx.league_id, ctx.user_id)
     try:
-        r = optimisation(pseudo)
+        r = optimisation(ctx.league_id, ctx.user_id)
     except Exception as erreur:  # API Sleeper ou nflverse injoignable, fichier manquant
-        st.error(f"L'optimiseur n'a pas pu tourner : {erreur}. Lance `python projections.py`, ou réessaie.")
+        st.error(f"L'optimiseur n'a pas pu tourner : {erreur}. Réessaie avec « Actualiser ».")
         st.stop()
     t = comparaison(r)
     total_actuel, total_recommande = t["pts_actuel"].sum(), t["pts_recommande"].sum()
@@ -784,6 +876,14 @@ def page_alignement():
     if not r["source_projections"]["sleeper"]:
         st.warning(f"Projections Sleeper indisponibles ({r['source_projections']['erreur']}) : l'optimiseur utilise "
                    "la projection maison, moins précise (5,3 points d'erreur moyenne contre 5,0).")
+    if st.session_state.get("choix", {}).get("best_ball"):
+        # Pas d'alignement actuel à comparer : Sleeper ne le remplit qu'après les matchs.
+        st.metric("Meilleur alignement projeté", f"{total_recommande:.1f} pts")
+        st.dataframe(t[["case", "recommande", "pts_recommande"]], hide_index=True, width="stretch",
+                     height=35 * len(t) + 38,
+                     column_config={"case": "Case", "recommande": "Joueur",
+                                    "pts_recommande": st.column_config.NumberColumn("Pts projetés", format="%.1f")})
+        return
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Gain projeté", f"{total_recommande - total_actuel:+.1f} pts")
     c2.metric("Alignement actuel", f"{total_actuel:.1f} pts")
@@ -854,17 +954,24 @@ def page_alignement():
 
 def main():
     st.set_page_config(page_title="Analyste dynasty", layout="wide")
+    choix = choix_en_cours()
+    if choix is None:
+        page_accueil()
+        return
+    activer(choix["league_id"], choix["user_id"], choix["pseudo"])
+    st.query_params.from_dict({PARAM_USER: choix["user"], PARAM_LIGUE: choix["league_id"]})  # lien à partager
     maj = None
     try:
-        with st.spinner("Mise à jour des données : Sleeper et nflverse, puis calcul du WAR et des projections "
-                        "(environ 15 secondes)…", show_time=True):
-            maj = donnees_saison()["maj"]
-    except Exception as erreur:  # API injoignable : on garde les fichiers de data/ s'ils existent
+        with st.spinner(f"Chargement de « {choix['ligue']} » : Sleeper et nflverse, puis calcul du WAR et des "
+                        "projections (environ 15 secondes, un peu plus au premier chargement d'une ligue)…",
+                        show_time=True):
+            maj = donnees_saison(choix["league_id"])["maj"]
+    except Exception as erreur:  # API injoignable : on garde les fichiers de la ligue s'ils existent
         st.warning(f"La saison n'a pas pu être rechargée depuis les API ({erreur}). "
                    + ("Les données affichées sont celles du dernier chargement." if WAR_HEBDO.exists() else ""))
         if WAR_HEBDO.exists():
             maj = datetime.fromtimestamp(WAR_HEBDO.stat().st_mtime, timezone.utc)
-    choisir_equipe()
+    barre_ligue(choix)
     barre_mise_a_jour(maj)
     st.navigation([st.Page(page_war, title="WAR", default=True),
                    st.Page(page_alignement, title="Alignement optimal", url_path="alignement")]).run()

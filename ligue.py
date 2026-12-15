@@ -1,16 +1,9 @@
 """Affiche le nom d'une ligue Sleeper et la liste de ses équipes."""
 
-import requests
+from collecte import get_json  # avec nouvelles tentatives en cas de délai dépassé
+from contexte import LIGUE_DEFAUT as LEAGUE_ID
 
-LEAGUE_ID = "1328439004818853888"
 API = "https://api.sleeper.app/v1"
-
-
-def get_json(url):
-    """Appelle l'API Sleeper et renvoie la réponse sous forme de dictionnaire/liste Python."""
-    reponse = requests.get(url, timeout=10)
-    reponse.raise_for_status()  # déclenche une erreur si la requête a échoué
-    return reponse.json()
 
 
 def main():

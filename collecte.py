@@ -10,6 +10,7 @@ Utilisation :
     python collecte.py
 """
 
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -18,16 +19,24 @@ import requests
 # La base des joueurs NFL (avec son cache d'un jour) est déjà gérée dans equipe.py.
 from equipe import charger_joueurs
 
-LEAGUE_ID = "1328439004818853888"
+from contexte import LIGUE_DEFAUT as LEAGUE_ID, Chemin, league_id  # ligue courante (multi-utilisateur)
 API = "https://api.sleeper.app/v1"
-DOSSIER_RAW = Path(__file__).parent / "data" / "raw"
+DOSSIER_RAW = Chemin("raw")  # data/raw, ou data/ligues/<league_id>/raw pour une autre ligue
 
 
-def get_json(url):
-    """Appelle l'API Sleeper et renvoie la réponse sous forme de dictionnaire/liste Python."""
-    reponse = requests.get(url, timeout=10)
-    reponse.raise_for_status()  # déclenche une erreur si la requête a échoué
-    return reponse.json()
+def get_json(url, essais=3):
+    """Appelle l'API Sleeper et renvoie la réponse sous forme de dictionnaire/liste Python. Un délai dépassé ou une
+    erreur réseau est retenté (essais fois en tout, 1 puis 2 secondes d'attente) : un chargement de la saison fait
+    des dizaines d'appels, et Sleeper ne répond pas toujours du premier coup."""
+    for essai in range(1, essais + 1):
+        try:
+            reponse = requests.get(url, timeout=15)
+            reponse.raise_for_status()  # déclenche une erreur si la requête a échoué
+            return reponse.json()
+        except (requests.ConnectionError, requests.Timeout):
+            if essai == essais:
+                raise
+            time.sleep(essai)
 
 
 def points(settings, cle):
@@ -37,7 +46,7 @@ def points(settings, cle):
 
 def collecter_ligue():
     """Ligue → DataFrame d'une ligne. Renvoie aussi le JSON brut (on a besoin de roster_positions)."""
-    ligue = get_json(f"{API}/league/{LEAGUE_ID}")
+    ligue = get_json(f"{API}/league/{league_id()}")
     # json_normalize aplatit les dictionnaires imbriqués : settings → settings.type, settings.num_teams...
     df = pd.json_normalize(ligue)
     # On retire les champs du chat de la ligue (dernier message, son auteur...), inutiles ici.
@@ -49,7 +58,7 @@ def collecter_ligue():
 
 def collecter_gerants():
     """Gérants → DataFrame d'une ligne par gérant."""
-    users = get_json(f"{API}/league/{LEAGUE_ID}/users")
+    users = get_json(f"{API}/league/{league_id()}/users")
     df = pd.json_normalize(users)
     df = df.rename(columns={"metadata.team_name": "team_name"})
     # Si personne n'a choisi de nom d'équipe, la colonne n'existe pas : on la crée vide.
@@ -76,7 +85,7 @@ def infos_joueur(joueurs, pid):
 
 def collecter_rosters(roster_positions, joueurs):
     """Rosters → 2 DataFrames : une ligne par équipe, et une ligne par joueur possédé."""
-    rosters = get_json(f"{API}/league/{LEAGUE_ID}/rosters")
+    rosters = get_json(f"{API}/league/{league_id()}/rosters")
     # Les titulaires sont dans l'ordre des cases d'alignement, sans les cases de banc (BN).
     cases_titulaires = [p for p in roster_positions if p != "BN"]
 
@@ -93,6 +102,7 @@ def collecter_rosters(roster_positions, joueurs):
         lignes_equipes.append({
             "roster_id": r["roster_id"],
             "owner_id": r["owner_id"],
+            "co_owners": ";".join(r.get("co_owners") or []),  # co-gérants (user_id séparés par ;)
             "wins": s.get("wins", 0),
             "losses": s.get("losses", 0),
             "ties": s.get("ties", 0),
