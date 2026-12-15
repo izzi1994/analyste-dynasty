@@ -23,7 +23,8 @@ ligue et l'équipe de l'utilisateur dans cette ligue, sur les deux pages : indic
 superposés, alignement optimal et adversaire. Le choix est gardé dans st.session_state et dans l'adresse
 (?user=nom&league=identifiant) : un lien partagé rouvre directement la bonne ligue. L'ancien lien ?equipe=pseudo
 ouvre la ligue d'izzi pour ce gérant. Les données et l'optimiseur sont mis en cache par ligue (league_id) ; les
-fichiers d'une autre ligue que celle d'izzi vont dans data/ligues/<league_id>/ (contexte.py). Erreurs prévues, avec
+fichiers d'une autre ligue que celle d'izzi vont dans data/ligues/<league_id>/ (contexte.py), vidé à chaque
+démarrage du serveur (contexte.nettoyer_ligues). Erreurs prévues, avec
 un message clair : nom introuvable, aucune ligue NFL cette saison, utilisateur absent de la ligue, ligue non
 supportée (joueurs défensifs individuels, saison pas commencée). Plus bas dans les textes, « izzi » désigne
 l'utilisateur connecté.
@@ -90,7 +91,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 import comptes
-from contexte import LIGUE_DEFAUT, Chemin, activer, courant
+from contexte import LIGUE_DEFAUT, Chemin, activer, courant, nettoyer_ligues
 from donnees_saison import preparer
 from optimiseur import A_SURVEILLER, N_ALIGNEMENTS, calculer, explication_victoire, nom_equipe, texte_plan
 from war_distributions import roster_id_moi
@@ -954,6 +955,7 @@ def page_alignement():
 
 def main():
     st.set_page_config(page_title="Analyste dynasty", layout="wide")
+    nettoyer_ligues()  # au démarrage du serveur seulement : data/ligues/ repart de zéro
     choix = choix_en_cours()
     if choix is None:
         page_accueil()

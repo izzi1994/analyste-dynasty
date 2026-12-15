@@ -10,12 +10,15 @@ le dossier de la ligue courante.
 """
 
 import os
+import shutil
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
 RACINE = Path(__file__).parent
+DOSSIER_LIGUES = RACINE / "data" / "ligues"  # fichiers des ligues autres que celle d'izzi
 LIGUE_DEFAUT = "1328439004818853888"  # Dynasty pour les nazzes, la ligue d'izzi
 PSEUDO_DEFAUT = "izzi"
 
@@ -41,7 +44,27 @@ def league_id() -> str:
 def dossier_ligue() -> Path:
     """data/ pour la ligue d'izzi (comme les scripts), data/ligues/<league_id>/ pour une autre."""
     lid = league_id()
-    return RACINE / "data" if lid == LIGUE_DEFAUT else RACINE / "data" / "ligues" / lid
+    return RACINE / "data" if lid == LIGUE_DEFAUT else DOSSIER_LIGUES / lid
+
+
+_nettoyage_fait = False
+_verrou_nettoyage = threading.Lock()
+
+
+def nettoyer_ligues() -> int:
+    """Supprime data/ligues/ (fichiers des autres ligues) une seule fois par processus, au démarrage de
+    l'application : sans ça, les ligues ouvertes s'y accumulent jusqu'au redémarrage du serveur. Ce module reste en
+    mémoire d'une exécution de la page à l'autre : les appels suivants ne font rien, et ne touchent donc jamais aux
+    fichiers d'une ligue en cours d'utilisation. Les données de la ligue d'izzi (data/) ne sont pas concernées.
+    Rend le nombre de dossiers de ligue supprimés."""
+    global _nettoyage_fait
+    with _verrou_nettoyage:
+        if _nettoyage_fait:
+            return 0
+        _nettoyage_fait = True
+        nombre = sum(1 for d in DOSSIER_LIGUES.iterdir() if d.is_dir()) if DOSSIER_LIGUES.is_dir() else 0
+        shutil.rmtree(DOSSIER_LIGUES, ignore_errors=True)
+        return nombre
 
 
 def activer(league_id: str, user_id: str | None, pseudo: str) -> None:
