@@ -8,7 +8,8 @@ Le domaine est un loisir, mais le problème est celui de beaucoup d'organisation
 des données dispersées, et pouvoir faire confiance à un texte produit par une IA.**
 
 **Application en ligne : [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app)** : le WAR de chaque joueur de la ligue et
-l'alignement optimal de la semaine, avec les données Sleeper du jour.
+l'alignement optimal de la semaine, pour n'importe quelle ligue Sleeper : entre ton nom d'utilisateur, choisis ta
+ligue.
 
 ---
 
@@ -207,30 +208,40 @@ aligné à sa place ? Une victoire est l'unité qui compte vraiment au classemen
 
 En ligne : **[appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app)** (Streamlit Community Cloud).
 
-**Une application pour chaque gérant.** En haut de la barre latérale, « Mon équipe » choisit l'équipe que
-l'application suit, sur ses deux pages : indicateurs, joueurs surlignés, joueurs superposés aux médianes, et
-alignement optimal face à l'adversaire de cette équipe. Le choix est gardé dans l'adresse
-(`…streamlit.app/?equipe=Douminic`) : chaque gérant met son propre lien en favori. Sans paramètre, c'est izzi.
-Ainsi, l'équipe de Douminic a pour meilleur joueur Christian McCaffrey (1,91 victoire) et se classe 4ᵉ, celle de
-nsaey Jaxon Smith-Njigba (2,22) et 2ᵉ ; l'optimiseur tourne pour les 12 équipes, et les adversaires se répondent
-deux à deux.
+**Pour n'importe quelle ligue Sleeper.** L'application s'ouvre sur une page d'accueil : on entre son nom
+d'utilisateur Sleeper, elle retrouve ses ligues NFL de la saison en cours, et on choisit la sienne dans un menu.
+Tout suit alors cette ligue et l'équipe de l'utilisateur, sur les deux pages : indicateurs, joueurs surlignés,
+joueurs superposés aux médianes, alignement optimal et adversaire de la semaine. Le choix est gardé dans l'adresse
+(`…streamlit.app/?user=izzi&league=1328439004818853888`) : un lien partagé rouvre directement la bonne ligue.
 
-Les liens de chaque gérant :
+- **Ligues supportées** : cases QB, RB, WR, TE et FLEX ; aussi K et DEF, que l'optimiseur aligne avec les
+  projections Sleeper (le WAR, lui, porte sur QB, RB, WR et TE). En best ball, le WAR fonctionne et la page
+  Alignement montre le meilleur alignement projeté, puisque Sleeper aligne lui-même.
+- **Non supportées**, avec un message clair : les ligues à joueurs défensifs individuels (DL, LB, DB) et celles dont
+  la saison n'a pas commencé. Nom introuvable, compte sans ligue cette saison ou utilisateur absent de la ligue ont
+  aussi leur message.
+- **Sous le capot** : `contexte.py` retient la ligue et l'utilisateur de chaque visiteur (deux visiteurs sur deux
+  ligues ne se mélangent pas) ; les données et l'optimiseur sont mis en cache par ligue ; une autre ligue que celle
+  d'izzi écrit ses fichiers dans `data/ligues/<league_id>/` et calcule une fois son historique à son propre barème.
+  Testé sur 5 ligues du compte d'izzi (10 à 18 équipes, SUPER_FLEX, K et DEF, best ball) : 8 à 17 secondes au
+  premier chargement d'une ligue.
+
+Les liens des gérants de la ligue d'izzi (Dynasty pour les nazzes) :
 
 | Équipe | Gérant | Lien personnel |
 |---|---|---|
-| 010101010 | 010101010 | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=010101010](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=010101010) |
-| aeroplan | qhsballer | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=qhsballer](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=qhsballer) |
-| CerebralCharles | CerebralCharles | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=CerebralCharles](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=CerebralCharles) |
-| Faufileux | SneakHurts | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=SneakHurts](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=SneakHurts) |
-| Hospital Squad | KingHelice37 | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=KingHelice37](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=KingHelice37) |
-| Joe Buck Yourself | dannycb | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=dannycb](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=dannycb) |
-| Lamarvelous Rookie | annefred15 | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=annefred15](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=annefred15) |
-| OMGTheyKilledKenny | Douminic | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=Douminic](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=Douminic) |
-| Strib club | isaacvez | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=isaacvez](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=isaacvez) |
-| Twin Towers | izzi | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=izzi](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=izzi) |
-| wheninRome | marcann | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=marcann](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=marcann) |
-| “O” | nsaey | [appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=nsaey](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?equipe=nsaey) |
+| 010101010 | 010101010 | [`?user=010101010&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=010101010&league=1328439004818853888) |
+| aeroplan | qhsballer | [`?user=qhsballer&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=qhsballer&league=1328439004818853888) |
+| CerebralCharles | CerebralCharles | [`?user=cerebralcharles&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=cerebralcharles&league=1328439004818853888) |
+| Faufileux | SneakHurts | [`?user=sneakhurts&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=sneakhurts&league=1328439004818853888) |
+| Hospital Squad | KingHelice37 | [`?user=kinghelice37&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=kinghelice37&league=1328439004818853888) |
+| Joe Buck Yourself | dannycb | [`?user=dannycb&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=dannycb&league=1328439004818853888) |
+| Lamarvelous Rookie | annefred15 | [`?user=annefred15&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=annefred15&league=1328439004818853888) |
+| OMGTheyKilledKenny | Douminic | [`?user=douminic&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=douminic&league=1328439004818853888) |
+| Strib club | isaacvez | [`?user=isaacvez&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=isaacvez&league=1328439004818853888) |
+| Twin Towers | izzi | [`?user=izzi&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=izzi&league=1328439004818853888) |
+| wheninRome | marcann | [`?user=marcann&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=marcann&league=1328439004818853888) |
+| “O” | nsaey | [`?user=nsaey&league=…`](https://appwarpy-mg7trcov7z4bng9hirvqx2.streamlit.app/?user=nsaey&league=1328439004818853888) |
 
 `app_war.py` (Streamlit, WAR-05 à WAR-07, WAR-10 à WAR-12) met ces résultats à portée de clic :
 - **filtres** : positions, équipe du classement (la sienne par défaut, une autre, toute la ligue ou les agents
@@ -768,6 +779,7 @@ python backtest_optimiseur.py # OPT-07, OPT-08 → data/processed/backtest_optim
 |---|---|
 | `collecte.py`, `collecte_saison.py`, `nettoyage.py`, `historique.py` | chaîne de données |
 | `data/historique.parquet` | saisons passées au barème de la ligue, seule donnée versionnée |
+| `contexte.py`, `comptes.py` | multi-utilisateur : ligue et utilisateur courants, comptes et ligues Sleeper, ligues supportées |
 | `donnees_saison.py` | saison en cours rechargée depuis les API, avec le WAR et les projections, pour l'application |
 | `projection.py`, `marche.py` | modèle de projection, consensus du marché |
 | `pyramide_age.ipynb`, `statut_equipes.ipynb`, `modele_projection.ipynb`, `valeur_dynasty.ipynb`, `valeur_choix.ipynb` | analyses expliquées pas à pas, avec graphiques et commentaires datés |
